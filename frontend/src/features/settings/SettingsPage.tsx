@@ -1,0 +1,451 @@
+import { useEffect, useState } from 'react';
+import {
+  Bell,
+  Download,
+  Lock,
+  RefreshCw,
+  Shield,
+  Trash2,
+  User,
+} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '@/app/useAuth';
+import { useBackendStatus } from '@/app/useBackendStatus';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
+import { PhaseNotice } from '@/components/ui/StatusStates';
+import { env } from '@/config/env';
+import {
+  deleteAccount,
+  exportAccountData,
+  fetchAccountProfile,
+  importAnonymousWorkspace,
+  updateAccountProfile,
+} from '@/services/accountService';
+import {
+  getLegacyAnonymousWorkspaceId,
+  getStoredLegacySessionProof,
+} from '@/services/clientIdentity';
+
+export function SettingsPage() {
+  const { session, authMode, signOut } = useAuth();
+  const { snapshot, refresh } = useBackendStatus();
+  const navigate = useNavigate();
+
+  const [displayName, setDisplayName] = useState(session?.user.fullName ?? '');
+  const [dailyGoalMinutes, setDailyGoalMinutes] = useState('60');
+  const [weeklyDigest, setWeeklyDigest] = useState(true);
+  const [telemetryOptIn, setTelemetryOptIn] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [legacyWorkspaceId] = useState(() => getLegacyAnonymousWorkspaceId());
+  const [legacySessionProof] = useState(() => getStoredLegacySessionProof());
+  const [importConsent, setImportConsent] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  const [exporting, setExporting] = useState(false);
+  const [deletePhrase, setDeletePhrase] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAccountProfile(controller.signal)
+      .then((profile) => {
+        setDisplayName(profile.display_name || session?.user.fullName || '');
+        setDailyGoalMinutes(String(profile.daily_learning_minutes));
+        setWeeklyDigest(profile.weekly_digest_enabled);
+        setTelemetryOptIn(profile.telemetry_opt_in);
+      })
+      .catch(() => {
+        // Connectivity pill handles unreachable backend cleanly.
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [session?.user.fullName]);
+
+  const handleSaveProfile = async () => {
+    setErrorMsg(null);
+    setSaveMessage(null);
+    setSaving(true);
+    try {
+      const updated = await updateAccountProfile({
+        display_name: displayName.trim() || 'Student',
+        daily_learning_minutes: Number(dailyGoalMinutes) || 60,
+        weekly_digest_enabled: weeklyDigest,
+        telemetry_opt_in: telemetryOptIn,
+      });
+      setDisplayName(updated.display_name);
+      setSaveMessage('Account profile and privacy preferences saved securely.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportData = async () => {
+    setErrorMsg(null);
+    setExporting(true);
+    try {
+      const data = await exportAccountData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `careertwin-export-${session?.user.userId.slice(0, 8) ?? 'account'}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setSaveMessage('Exported your account records as a JSON bundle.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Data export failed.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleImportWorkspace = async () => {
+    if (!legacyWorkspaceId || !legacySessionProof) {
+      setErrorMsg(
+        'Verifiable assessment session proof is required; anonymous workspace ID alone cannot authorize import.',
+      );
+      return;
+    }
+    setErrorMsg(null);
+    setImportStatus(null);
+    setImporting(true);
+    try {
+      const res = await importAnonymousWorkspace({
+        source_client_id: legacyWorkspaceId,
+        proof_session_id: legacySessionProof.sessionId,
+        proof_session_token: legacySessionProof.sessionToken,
+        consent_confirmed: importConsent,
+      });
+      setImportStatus(
+        `Imported verified workspace (${JSON.stringify(res.imported_counts)}). Original local data preserved.`,
+      );
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Workspace import rejected.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setErrorMsg(null);
+    setDeleting(true);
+    try {
+      await deleteAccount(deletePhrase);
+      await signOut();
+      navigate('/auth/sign-in', { replace: true });
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Account deletion failed.');
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Account & Privacy Settings"
+        description="Manage your authenticated profile, data export, workspace migration, privacy controls, and account deletion."
+        badgeText={authMode === 'supabase' ? 'Supabase Auth Active' : 'RSA-JWKS Sandbox'}
+        badgeVariant="ai"
+      />
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800"
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-7">
+          {/* Profile Settings */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <User className="h-4 w-4 text-royal-600" aria-hidden="true" />
+                Authenticated Student Profile
+              </CardTitle>
+              <CardDescription>
+                Signed in as <strong>{session?.user.email}</strong> (UID:{' '}
+                <code className="font-mono text-[11px]">{session?.user.userId}</code>).
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <label htmlFor="settings-display-name" className="block text-sm font-medium text-navy-900">
+                  Display Name
+                </label>
+                <input
+                  id="settings-display-name"
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => {
+                    setDisplayName(e.target.value);
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-royal-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="settings-daily-goal" className="block text-sm font-medium text-navy-900">
+                  Daily Learning Target (minutes)
+                </label>
+                <select
+                  id="settings-daily-goal"
+                  value={dailyGoalMinutes}
+                  onChange={(e) => {
+                    setDailyGoalMinutes(e.target.value);
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-royal-600 focus:outline-none"
+                >
+                  <option value="30">30 minutes / day</option>
+                  <option value="60">60 minutes / day</option>
+                  <option value="90">90 minutes / day</option>
+                  <option value="120">120 minutes / day</option>
+                </select>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Preferences & Privacy */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-royal-600" aria-hidden="true" />
+                Learning &amp; Privacy Controls
+              </CardTitle>
+              <CardDescription>
+                All user data is strictly scoped to verified authentication claims and Row-Level Security policies.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <label className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 p-3.5">
+                <div>
+                  <span className="block text-sm font-medium text-navy-900">
+                    Weekly Roadmap Reminder
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    Receive weekly study progress digests when notification delivery is enabled.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={weeklyDigest}
+                  onChange={(e) => {
+                    setWeeklyDigest(e.target.checked);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-royal-600 focus:ring-royal-600"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 p-3.5">
+                <div>
+                  <span className="block text-sm font-medium text-navy-900">
+                    Share anonymized learning metrics for calibration
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    Disabled by default. Raw resume files, text, and PII are never stored or shared.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={telemetryOptIn}
+                  onChange={(e) => {
+                    setTelemetryOptIn(e.target.checked);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-royal-600 focus:ring-royal-600"
+                />
+              </label>
+
+              {saveMessage && <PhaseNotice message={saveMessage} />}
+
+              <div className="flex flex-wrap justify-between gap-2">
+                <Button
+                  variant="outline"
+                  isLoading={exporting}
+                  onClick={() => {
+                    void handleExportData();
+                  }}
+                >
+                  <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  Export My Data (JSON)
+                </Button>
+                <Button
+                  variant="primary"
+                  isLoading={saving}
+                  onClick={() => {
+                    void handleSaveProfile();
+                  }}
+                >
+                  Save Profile &amp; Preferences
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Optional Anonymous Workspace Import */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <RefreshCw className="h-4 w-4 text-royal-600" aria-hidden="true" />
+                Optional Anonymous Workspace Migration
+              </CardTitle>
+              <CardDescription>
+                Safely import pre-auth local SQLite progress only with explicit consent and verified session proof.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              {legacyWorkspaceId ? (
+                <>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-slate-500">Detected Local Workspace ID</p>
+                    <code className="mt-1 block break-all font-mono text-[11px] text-navy-900">
+                      {legacyWorkspaceId}
+                    </code>
+                    <p className="mt-1.5 text-slate-600">
+                      Ownership proof:{' '}
+                      {legacySessionProof
+                        ? `Assessment session token present (${legacySessionProof.sessionId.slice(0, 8)}...)`
+                        : 'Unavailable — X-Client-ID alone cannot verify ownership.'}
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2.5 text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={importConsent}
+                      onChange={(e) => {
+                        setImportConsent(e.target.checked);
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 text-royal-600"
+                    />
+                    <span>
+                      I consent to copy verified local progress into my account (original local data remains intact).
+                    </span>
+                  </label>
+                  {importStatus && <PhaseNotice message={importStatus} />}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!importConsent || !legacySessionProof}
+                    isLoading={importing}
+                    onClick={() => {
+                      void handleImportWorkspace();
+                    }}
+                  >
+                    Import Verified Workspace
+                  </Button>
+                </>
+              ) : (
+                <p className="text-slate-600">
+                  No legacy anonymous workspace detected in this browser.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Security Diagnostics & Account Deletion */}
+        <div className="space-y-6 lg:col-span-5">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Lock className="h-4 w-4 text-navy-900" aria-hidden="true" />
+                Environment &amp; Security Diagnostics
+              </CardTitle>
+              <CardDescription>Live verification of authentication and database adapters.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                <span className="text-slate-600">Configured API URL</span>
+                <code className="font-mono text-navy-900">{env.apiBaseUrl}</code>
+              </div>
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                <span className="text-slate-600">Backend Status</span>
+                <Badge
+                  variant={
+                    snapshot.state === 'connected'
+                      ? 'success'
+                      : snapshot.state === 'checking'
+                        ? 'warning'
+                        : 'error'
+                  }
+                >
+                  {snapshot.state}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                <span className="text-slate-600">Auth Verification</span>
+                <Badge variant={env.supabaseConfigured ? 'success' : 'ai'}>
+                  {env.supabaseConfigured ? 'Supabase JWKS' : 'Local RSA-JWKS Sandbox'}
+                </Badge>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => {
+                  void refresh();
+                }}
+              >
+                Verify Backend Health
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="border-rose-200 bg-rose-50/30">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-rose-900">
+                <Shield className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                Delete Account &amp; Data
+              </CardTitle>
+              <CardDescription className="text-rose-800">
+                Permanently delete your account and all user-owned assessments, roadmaps, interviews, and summaries.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <div>
+                <label htmlFor="delete-confirm-phrase" className="block font-semibold text-rose-900">
+                  Type <code>DELETE MY ACCOUNT</code> to confirm
+                </label>
+                <input
+                  id="delete-confirm-phrase"
+                  type="text"
+                  value={deletePhrase}
+                  onChange={(e) => {
+                    setDeletePhrase(e.target.value);
+                  }}
+                  placeholder="DELETE MY ACCOUNT"
+                  className="mt-1.5 w-full rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full border-rose-300 text-rose-700 hover:bg-rose-100"
+                disabled={deletePhrase.trim() !== 'DELETE MY ACCOUNT'}
+                isLoading={deleting}
+                onClick={() => {
+                  void handleDeleteAccount();
+                }}
+              >
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Permanently Delete Account
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

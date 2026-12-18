@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build outputs
+dist/
+frontend/dist/
+build/
+*.egg-info/
+
+# Environment & Secrets (NEVER commit actual env files)
+.env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+*.pem
+*.key
+
+# Testing & Linters
+.pytest_cache/
+.ruff_cache/
+coverage/
+frontend/coverage/
+.coverage
+htmlcov/
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Logs
+*.log
+logs/
+
+# Local SQLite development databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+

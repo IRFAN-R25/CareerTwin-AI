@@ -1,0 +1,210 @@
+"""Personalized Mock Interview selector and transparent deterministic rubric evaluator."""
+
+import re
+from typing import Any, Literal
+
+from app.data.career_catalog import CareerProfileEntry
+from app.data.interview_bank import INTERVIEW_QUESTION_BANK, InterviewQuestionEntry
+
+INTERVIEW_DISCLAIMER = (
+    "Practice rubric scores measure keyword and structural coverage against reference concepts; "
+    "they are deterministic guidance (not semantic comprehension or hiring probability)."
+)
+
+DETERMINISTIC_LIMITATION_NOTE = (
+    "Evaluated with the rule-based rubric baseline (checks expected technical/STAR concepts "
+    "and structured depth; does not infer deep semantic reasoning without an external LLM)."
+)
+
+
+def select_interview_questions(
+    *,
+    career: CareerProfileEntry,
+    gap_analysis: dict[str, Any],
+    mode: Literal["technical", "hr"],
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """Select and order mock interview questions using career, strengths, and skill gaps."""
+    skills_by_name = {
+        str(s["skill"]).lower(): s
+        for s in gap_analysis.get("skills", [])
+        if isinstance(s, dict)
+    }
+    priority_skills = {
+        str(p["skill"]).lower(): idx
+        for idx, p in enumerate(gap_analysis.get("learning_priorities", []))
+    }
+
+    candidates = [
+        q
+        for q in INTERVIEW_QUESTION_BANK
+        if q.mode == mode and career.id in q.career_ids
+    ]
+    if len(candidates) < limit:
+        extras = [
+            q
+            for q in INTERVIEW_QUESTION_BANK
+            if q.mode == mode and q not in candidates
+        ]
+        candidates.extend(extras)
+
+    def _rank_key(q: InterviewQuestionEntry) -> tuple[int, int, str]:
+        focus_l = q.skill_focus.lower()
+        career_match = 0 if career.id in q.career_ids else 1
+        prio_idx = priority_skills.get(focus_l, 99)
+        return (career_match, prio_idx, q.id)
+
+    selected = sorted(candidates, key=_rank_key)[:limit]
+    result: list[dict[str, Any]] = []
+
+    for order_idx, q in enumerate(selected, start=1):
+        focus_l = q.skill_focus.lower()
+        skill_meta = skills_by_name.get(focus_l)
+        if q.mode == "hr":
+            reason = (
+                f"Behavioral readiness check aligned with {career.title} teamwork and execution."
+            )
+        elif skill_meta is not None:
+            cls_label = str(skill_meta.get("classification_label", "Target Skill"))
+            reason = (
+                f"Prioritized for {career.title} because '{q.skill_focus}' is currently "
+                f"classified as '{cls_label}'."
+            )
+        else:
+            reason = f"Core domain prompt tailored for {career.title}."
+
+        result.append(
+            {
+                "question_id": q.id,
+                "order_index": order_idx,
+                "mode": q.mode,
+                "skill_focus": q.skill_focus,
+                "difficulty": q.difficulty,
+                "prompt": q.prompt,
+                "personalization_reason": reason,
+                "evaluation_criteria": list(q.evaluation_criteria),
+                "answered": False,
+            }
+        )
+    return result
+
+
+def evaluate_interview_answer(
+    *,
+    question: InterviewQuestionEntry,
+    answer_text: str,
+) -> dict[str, Any]:
+    """Evaluate a student text answer deterministically with full concept & rubric transparency."""
+    normalized = re.sub(r"\s+", " ", answer_text.strip().lower())
+    words = [w for w in re.split(r"\s+", answer_text.strip()) if w]
+    word_count = len(words)
+
+    matched_concepts: list[str] = []
+    missing_concepts: list[str] = []
+    for concept in question.reference_concepts:
+        if concept.lower() in normalized:
+            matched_concepts.append(concept)
+        else:
+            missing_concepts.append(concept)
+
+    concept_ratio = (
+        len(matched_concepts) / len(question.reference_concepts)
+        if question.reference_concepts
+        else 0.0
+    )
+
+    has_sufficient_depth = word_count >= 35
+    has_reasoning_structure = bool(
+        re.search(
+            r"\b(because|therefore|so that|for example|trade-off|first|then|result|metric|test)\b",
+            normalized,
+        )
+    )
+    has_concrete_signals = bool(matched_concepts)
+
+    criterion_breakdown = [
+        {
+            "criterion": question.evaluation_criteria[0]
+            if len(question.evaluation_criteria) > 0
+            else "Key concept alignment",
+            "met": concept_ratio >= 0.35,
+            "detail": (
+                f"Matched {len(matched_concepts)} of {len(question.reference_concepts)} "
+                "reference concepts."
+            ),
+        },
+        {
+            "criterion": question.evaluation_criteria[1]
+            if len(question.evaluation_criteria) > 1
+            else "Structured explanation & trade-offs",
+            "met": has_reasoning_structure and has_sufficient_depth,
+            "detail": (
+                f"Response length: {word_count} words; causal/trade-off framing "
+                + ("detected." if has_reasoning_structure else "not clearly explicit.")
+            ),
+        },
+        {
+            "criterion": question.evaluation_criteria[2]
+            if len(question.evaluation_criteria) > 2
+            else "Actionable implementation / STAR outcome",
+            "met": has_concrete_signals and word_count >= 20,
+            "detail": (
+                "Includes concrete technical/STAR terms."
+                if has_concrete_signals
+                else "Lacks specific reference terminology from the target rubric."
+            ),
+        },
+    ]
+
+    # Transparent weighted rubric: 65% concept coverage + 20% depth + 15% structured reasoning
+    depth_score = min(1.0, word_count / 55.0)
+    structure_score = 1.0 if has_reasoning_structure else 0.35
+    rubric_score = round(
+        (concept_ratio * 65.0) + (depth_score * 20.0) + (structure_score * 15.0),
+        1,
+    )
+
+    suggestions: list[str] = []
+    if missing_concepts:
+        suggestions.append(
+            "Explicitly address missing rubric concepts: "
+            + ", ".join(missing_concepts[:4])
+            + "."
+        )
+    if word_count < 35:
+        suggestions.append(
+            f"Expand your answer beyond {word_count} words with concrete examples or edge cases."
+        )
+    if not has_reasoning_structure:
+        if question.mode == "hr":
+            suggestions.append(
+                "Structure your story around Situation -> Task -> Action -> measurable Result."
+            )
+        else:
+            suggestions.append(
+                "Explain the 'why' behind design choices, trade-offs, and failure handling."
+            )
+    if not suggestions:
+        suggestions.append(
+            "Strong rubric coverage; practice delivering this response aloud within 90 seconds."
+        )
+
+    feedback_summary = (
+        f"Covered {len(matched_concepts)}/{len(question.reference_concepts)} expected rubric "
+        f"concepts across {word_count} words (deterministic rubric score: {rubric_score}%)."
+    )
+
+    return {
+        "question_id": question.id,
+        "skill_focus": question.skill_focus,
+        "prompt": question.prompt,
+        "answer_word_count": word_count,
+        "rubric_score": rubric_score,
+        "matched_concepts": matched_concepts,
+        "missing_concepts": missing_concepts,
+        "criterion_breakdown": criterion_breakdown,
+        "feedback_summary": feedback_summary,
+        "suggested_improvements": suggestions,
+        "reference_answer": question.reference_answer,
+        "limitation_note": DETERMINISTIC_LIMITATION_NOTE,
+    }
