@@ -8,10 +8,11 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/app/useAuth';
 import { useBackendStatus } from '@/app/useBackendStatus';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { AIModeBadge } from '@/components/ui/AIModeBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -24,10 +25,13 @@ import {
   importAnonymousWorkspace,
   updateAccountProfile,
 } from '@/services/accountService';
+import { fetchCareerProfile } from '@/services/careerService';
+import { fetchAIStatus } from '@/services/mentorService';
 import {
   getLegacyAnonymousWorkspaceId,
   getStoredLegacySessionProof,
 } from '@/services/clientIdentity';
+import type { AIStatusResponse, StudentCareerProfileResponse } from '@/types/domain';
 
 export function SettingsPage() {
   const { session, authMode, signOut } = useAuth();
@@ -51,6 +55,8 @@ export function SettingsPage() {
   const [exporting, setExporting] = useState(false);
   const [deletePhrase, setDeletePhrase] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [careerProfile, setCareerProfile] = useState<StudentCareerProfileResponse | null>(null);
+  const [aiStatus, setAiStatus] = useState<AIStatusResponse | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -63,6 +69,20 @@ export function SettingsPage() {
       })
       .catch(() => {
         // Connectivity pill handles unreachable backend cleanly.
+      });
+    fetchCareerProfile(controller.signal)
+      .then((cp) => {
+        setCareerProfile(cp);
+      })
+      .catch(() => {
+        // Optional secondary read
+      });
+    fetchAIStatus(controller.signal)
+      .then((st) => {
+        setAiStatus(st);
+      })
+      .catch(() => {
+        // Optional secondary read
       });
     return () => {
       controller.abort();
@@ -400,6 +420,53 @@ export function SettingsPage() {
               >
                 Verify Backend Health
               </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Career Preferences &amp; AI Provider</CardTitle>
+              <CardDescription>
+                Active study profile and server-side AI orchestration telemetry.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              {careerProfile?.configured ? (
+                <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                  <p className="font-semibold text-navy-900">
+                    {careerProfile.department} ({careerProfile.academic_year})
+                  </p>
+                  <p className="text-slate-600">
+                    Preferred Roles: {careerProfile.preferred_roles.join(', ') || 'Exploratory'}
+                  </p>
+                  <p className="text-slate-600">
+                    Interests: {careerProfile.career_interests.join(', ') || 'None specified'}
+                  </p>
+                  <p className="text-slate-600">
+                    Study Budget: {String(careerProfile.daily_learning_minutes)} min/day • Level:{' '}
+                    {careerProfile.experience_level}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-slate-600">Career onboarding profile not completed yet.</p>
+              )}
+              <Link to="/onboarding" className="block">
+                <Button variant="outline" size="sm" className="w-full">
+                  Update Career &amp; Learning Preferences
+                </Button>
+              </Link>
+              {aiStatus && (
+                <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600">Active AI Engine</span>
+                    <AIModeBadge mode={aiStatus.mode} label={aiStatus.mode_label} />
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Model: <code className="font-mono">{aiStatus.model}</code> • Daily Usage:{' '}
+                    {String(aiStatus.requests_today)}/{String(aiStatus.daily_limit)}
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
 

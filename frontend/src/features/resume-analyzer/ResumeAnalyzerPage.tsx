@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -29,6 +29,7 @@ export function ResumeAnalyzerPage() {
   const [careers, setCareers] = useState<CareerSummaryView[]>([]);
   const [selectedCareerId, setSelectedCareerId] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [jobDescription, setJobDescription] = useState('');
   const [aiConsent, setAiConsent] = useState(false);
@@ -66,8 +67,7 @@ export function ResumeAnalyzerPage() {
     };
   }, []);
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+  const validateAndSelectFile = (file: File | undefined) => {
     if (!file) {
       setSelectedFile(null);
       setFileError(null);
@@ -95,6 +95,16 @@ export function ResumeAnalyzerPage() {
 
     setFileError(null);
     setSelectedFile(file);
+  };
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    validateAndSelectFile(event.target.files?.[0]);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    validateAndSelectFile(event.dataTransfer.files[0]);
   };
 
   const handleAnalyze = async () => {
@@ -129,7 +139,7 @@ export function ResumeAnalyzerPage() {
         <PageHeader
           title="Resume Analyzer"
           description="Loading career keyword benchmarks and safe resume extraction..."
-          badgeText="Phase 6 Active"
+          badgeText="Resume Intelligence"
           badgeVariant="ai"
         />
         <LoadingState label="Initializing Resume Analyzer..." />
@@ -142,7 +152,7 @@ export function ResumeAnalyzerPage() {
       <PageHeader
         title="Resume Analyzer"
         description="Upload a PDF or plain-text resume to compare skills, sections, and optional job description keywords against career requirements."
-        badgeText={analysis ? analysis.career_title : 'Phase 6 Active'}
+        badgeText={analysis ? analysis.career_title : 'Resume Intelligence'}
         badgeVariant="ai"
       />
 
@@ -193,11 +203,23 @@ export function ResumeAnalyzerPage() {
               </label>
               <label
                 htmlFor="resume-file-upload"
-                className="mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-6 text-center transition-colors hover:border-royal-500 hover:bg-royal-50/30"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => {
+                  setIsDragging(false);
+                }}
+                onDrop={handleDrop}
+                className={`mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center transition-colors ${
+                  isDragging
+                    ? 'border-royal-600 bg-royal-50/70'
+                    : 'border-slate-300 bg-slate-50/70 hover:border-royal-500 hover:bg-royal-50/30'
+                }`}
               >
                 <UploadCloud className="h-7 w-7 text-royal-600" aria-hidden="true" />
                 <span className="mt-2 text-sm font-medium text-navy-900">
-                  {selectedFile ? selectedFile.name : 'Choose a PDF or TXT resume'}
+                  {selectedFile ? selectedFile.name : 'Drag & drop or choose a PDF or TXT resume'}
                 </span>
                 <span className="mt-1 text-xs text-slate-500">
                   {selectedFile

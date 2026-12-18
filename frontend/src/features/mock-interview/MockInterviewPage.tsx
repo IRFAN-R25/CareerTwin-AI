@@ -14,6 +14,15 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { ErrorState, LoadingState } from '@/components/ui/StatusStates';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { fetchCareerCatalog, fetchRecommendations } from '@/services/careerService';
 import {
   fetchInterviewHistory,
@@ -131,7 +140,7 @@ export function MockInterviewPage() {
         <PageHeader
           title="Intelligent Mock Interview"
           description="Loading curated technical and HR interview sessions across all 15 careers..."
-          badgeText="Phase 6 Active"
+          badgeText="Interview Studio"
           badgeVariant="ai"
         />
         <LoadingState label="Loading mock interview studio..." />
@@ -144,7 +153,7 @@ export function MockInterviewPage() {
       <PageHeader
         title="Intelligent Mock Interview"
         description="Practice career-personalized Technical and HR questions prioritized from your verified skill gaps, with transparent concept rubrics and reference answers."
-        badgeText={session ? session.career_title : 'Phase 6 Active'}
+        badgeText={session ? session.career_title : 'Interview Studio'}
         badgeVariant="ai"
       />
 
@@ -471,7 +480,34 @@ export function MockInterviewPage() {
             Persisted sessions scoped to your current workspace. Select any session to review feedback.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-4">
+          {history.some((h) => h.overall_rubric_score !== null) && (
+            <div
+              className="h-44 w-full"
+              role="img"
+              aria-label="Bar chart of persisted mock interview rubric coverage scores"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={history
+                    .filter((h) => h.overall_rubric_score !== null)
+                    .slice(0, 8)
+                    .reverse()
+                    .map((h, i) => ({
+                      label: `#${String(i + 1)} ${h.mode.toUpperCase()}`,
+                      score: h.overall_rubric_score ?? 0,
+                    }))}
+                  margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#475569' }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <Tooltip />
+                  <Bar dataKey="score" name="Rubric Coverage (%)" fill="#1D4ED8" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
           {history.length === 0 ? (
             <p className="text-xs text-slate-600">
               No mock interviews completed yet. Pick a career above and start your first session.

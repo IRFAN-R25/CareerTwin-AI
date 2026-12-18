@@ -247,7 +247,7 @@ export function SkillAssessmentPage() {
       <PageHeader
         title="Intelligent Skill Assessment"
         description="Rule-based adaptive diagnostics across 8 core technical, AI, aptitude, and communication domains."
-        badgeText="Phase 2 Live Engine"
+        badgeText="Adaptive Engine"
         badgeVariant="ai"
       />
 

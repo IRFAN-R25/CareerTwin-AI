@@ -78,7 +78,7 @@ export function SkillGapPanel({
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="ai">Phase 4 Skill Gap Analysis</Badge>
+              <Badge variant="ai">Skill Gap Analysis</Badge>
               <Badge variant="navy">{analysis.career_title}</Badge>
               <Badge
                 variant={

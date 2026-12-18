@@ -44,6 +44,7 @@ export function CareerExplorerPage() {
   const [activeTab, setActiveTab] = useState<ExplorerTab>('recommended');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDomain, setSelectedDomain] = useState('All');
+  const [selectedSkill, setSelectedSkill] = useState('All');
   const [selectedCareerId, setSelectedCareerId] = useState<string>('');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareResult, setCompareResult] = useState<CareerCompareResponse | null>(null);
@@ -151,6 +152,21 @@ export function CareerExplorerPage() {
     [allCareers],
   );
 
+  const skillOptions = useMemo(() => {
+    const skills = new Set<string>();
+    for (const item of allCareers) {
+      for (const s of [
+        ...item.verified_matched_skills,
+        ...item.self_reported_matched_skills,
+        ...item.missing_skills,
+        ...item.unassessed_skills,
+      ]) {
+        skills.add(s);
+      }
+    }
+    return ['All', ...Array.from(skills).sort((a, b) => a.localeCompare(b))];
+  }, [allCareers]);
+
   const visibleCareers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     let base = allCareers;
@@ -163,16 +179,21 @@ export function CareerExplorerPage() {
 
     return base.filter((item) => {
       const matchesDomain = selectedDomain === 'All' || item.domain === selectedDomain;
+      const itemSkills = [
+        ...item.verified_matched_skills,
+        ...item.self_reported_matched_skills,
+        ...item.missing_skills,
+        ...item.unassessed_skills,
+      ];
+      const matchesSkill = selectedSkill === 'All' || itemSkills.includes(selectedSkill);
       const matchesQuery =
         !query ||
         item.title.toLowerCase().includes(query) ||
         item.description.toLowerCase().includes(query) ||
-        item.verified_matched_skills.some((s) => s.toLowerCase().includes(query)) ||
-        item.self_reported_matched_skills.some((s) => s.toLowerCase().includes(query)) ||
-        item.unassessed_skills.some((s) => s.toLowerCase().includes(query));
-      return matchesDomain && matchesQuery;
+        itemSkills.some((s) => s.toLowerCase().includes(query));
+      return matchesDomain && matchesSkill && matchesQuery;
     });
-  }, [allCareers, activeTab, searchQuery, selectedDomain]);
+  }, [allCareers, activeTab, searchQuery, selectedDomain, selectedSkill]);
 
   const activeCareer =
     visibleCareers.find((c) => c.career_id === selectedCareerId) ?? visibleCareers[0] ?? null;
@@ -304,22 +325,39 @@ export function CareerExplorerPage() {
               </div>
 
               {activeTab !== 'compare' && (
-                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                  <div className="relative flex-1">
-                    <Search
-                      className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      aria-label="Search career roles or skills"
-                      value={searchQuery}
+                <div className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-12">
+                    <div className="relative sm:col-span-8">
+                      <Search
+                        className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        aria-label="Search career roles or skills"
+                        value={searchQuery}
+                        onChange={(e) => {
+                          setSearchQuery(e.target.value);
+                        }}
+                        placeholder="Search 15 careers by title or skill (e.g., Python, AI, Security, Data)..."
+                        className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-royal-600 focus:outline-none focus:ring-2 focus:ring-royal-100"
+                      />
+                    </div>
+
+                    <select
+                      aria-label="Filter by required skill"
+                      value={selectedSkill}
                       onChange={(e) => {
-                        setSearchQuery(e.target.value);
+                        setSelectedSkill(e.target.value);
                       }}
-                      placeholder="Search 15 careers by title or skill (e.g., Python, AI, Security, Data)..."
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-royal-600 focus:outline-none focus:ring-2 focus:ring-royal-100"
-                    />
+                      className="sm:col-span-4 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-navy-900 focus:border-royal-600 focus:outline-none"
+                    >
+                      {skillOptions.map((sk) => (
+                        <option key={sk} value={sk}>
+                          {sk === 'All' ? 'Skill: All' : `Skill: ${sk}`}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div

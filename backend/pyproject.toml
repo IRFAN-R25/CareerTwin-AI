@@ -1,7 +1,7 @@
 [project]
 name = "careertwin-ai-backend"
-version = "0.8.0"
-description = "CareerTwin AI Backend API (Phase 8 AI Intelligence & Career Mentor)"
+version = "0.9.0"
+description = "CareerTwin AI Backend API (Phase 9 UI/UX & Student Analytics)"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",

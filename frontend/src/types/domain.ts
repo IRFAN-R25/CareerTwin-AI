@@ -106,6 +106,109 @@ export interface MentorConversationListResponse {
   conversations: MentorConversationSummary[];
 }
 
+export interface DeleteConversationResponsePlaceholder {
+  deleted: boolean;
+}
+
+// --- Phase 9: Account-Scoped Student Analytics Contracts ---
+
+export interface SkillMasteryPoint {
+  category: string;
+  category_label: string;
+  proficiency_score: number | null;
+  demonstrated_level: string | null;
+  questions_answered: number;
+  is_assessed: boolean;
+}
+
+export interface AssessmentTrendPoint {
+  session_id: string;
+  assessment_title: string;
+  category_label: string;
+  overall_score: number;
+  raw_accuracy: number;
+  questions_answered: number;
+  completed_at: string;
+  date_label: string;
+}
+
+export interface ReassessmentImprovementItem {
+  category: string;
+  category_label: string;
+  attempts_count: number;
+  first_score: number;
+  latest_score: number;
+  score_delta: number;
+}
+
+export interface CareerAlignmentPoint {
+  career_id: string;
+  title: string;
+  alignment_score: number;
+  evidence_coverage: number;
+}
+
+export interface InterviewTrendPoint {
+  session_id: string;
+  career_title: string;
+  mode: string;
+  rubric_score: number;
+  created_at: string;
+  date_label: string;
+}
+
+export interface ResumeTrendPoint {
+  analysis_id: string;
+  career_title: string;
+  keyword_coverage: number;
+  jd_overlap: number | null;
+  created_at: string;
+  date_label: string;
+}
+
+export interface RoadmapVersionPoint {
+  version_number: number;
+  career_title: string;
+  trigger_source: string;
+  change_summary: string;
+  created_at: string;
+  date_label: string;
+}
+
+export interface PreparationMilestoneItem {
+  key: string;
+  label: string;
+  completed: boolean;
+  detail: string;
+}
+
+export interface StudentAnalyticsOverviewResponse {
+  user_id: string;
+  target_career_id: string | null;
+  target_career_title: string | null;
+  assessments_completed: number;
+  overall_mastery_score: number | null;
+  daily_learning_minutes: number;
+  roadmap_completion_percentage: number;
+  roadmap_completed_tasks: number;
+  roadmap_total_tasks: number;
+  estimated_completed_minutes: number;
+  estimated_remaining_minutes: number;
+  self_reported_skills: string[];
+  demonstrated_skills: string[];
+  unassessed_categories: string[];
+  skill_gap_distribution: Record<string, number>;
+  skill_mastery_series: SkillMasteryPoint[];
+  career_alignment_comparison: CareerAlignmentPoint[];
+  assessment_history_series: AssessmentTrendPoint[];
+  reassessment_improvements: ReassessmentImprovementItem[];
+  roadmap_version_trends: RoadmapVersionPoint[];
+  interview_performance_series: InterviewTrendPoint[];
+  resume_history_series: ResumeTrendPoint[];
+  milestones: PreparationMilestoneItem[];
+  disclaimer: string;
+}
+
 export interface MentorConversationDetail {
   conversation_id: string;
   title: string;

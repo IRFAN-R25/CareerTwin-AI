@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ct-surface-page: #f8fafc;
+  --ct-surface-card: #ffffff;
+  --ct-border-subtle: #e2e8f0;
+  --ct-navy-primary: #0b1933;
+  --ct-royal-accent: #1d4ed8;
+  --ct-ai-accent: #6d28d9;
+  --ct-radius-card: 0.75rem;
+  --ct-shadow-card: 0 1px 2px 0 rgba(11, 25, 51, 0.04), 0 1px 3px 0 rgba(11, 25, 51, 0.06);
+  --ct-transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
@@ -14,6 +26,20 @@
 
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-royal-600;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

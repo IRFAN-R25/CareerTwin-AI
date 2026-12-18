@@ -1,41 +1,105 @@
+import { lazy, Suspense, type ReactNode } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PublicLayout } from '@/components/layout/PublicLayout';
-import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
-import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
-import { SignInPage } from '@/features/auth/SignInPage';
-import { SignUpPage } from '@/features/auth/SignUpPage';
-import { CareerDetailPage } from '@/features/career-explorer/CareerDetailPage';
-import { CareerExplorerPage } from '@/features/career-explorer/CareerExplorerPage';
-import { CareerMentorPage } from '@/features/career-mentor/CareerMentorPage';
-import { DashboardPage } from '@/features/dashboard/DashboardPage';
-import { LandingPage } from '@/features/landing/LandingPage';
-import { LearningRoadmapPage } from '@/features/learning-roadmap/LearningRoadmapPage';
-import { MockInterviewPage } from '@/features/mock-interview/MockInterviewPage';
-import { NotFoundPage } from '@/features/not-found/NotFoundPage';
-import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
-import { ResumeAnalyzerPage } from '@/features/resume-analyzer/ResumeAnalyzerPage';
-import { SettingsPage } from '@/features/settings/SettingsPage';
-import { SkillAssessmentPage } from '@/features/skill-assessment/SkillAssessmentPage';
+import { PageSkeleton } from '@/components/ui/StatusStates';
+
+const LandingPage = lazy(() =>
+  import('@/features/landing/LandingPage').then((m) => ({ default: m.LandingPage })),
+);
+const NotFoundPage = lazy(() =>
+  import('@/features/not-found/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
+);
+const SignInPage = lazy(() =>
+  import('@/features/auth/SignInPage').then((m) => ({ default: m.SignInPage })),
+);
+const SignUpPage = lazy(() =>
+  import('@/features/auth/SignUpPage').then((m) => ({ default: m.SignUpPage })),
+);
+const ForgotPasswordPage = lazy(() =>
+  import('@/features/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import('@/features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
+);
+const OnboardingPage = lazy(() =>
+  import('@/features/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
+);
+const DashboardPage = lazy(() =>
+  import('@/features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const StudentAnalyticsPage = lazy(() =>
+  import('@/features/analytics/StudentAnalyticsPage').then((m) => ({
+    default: m.StudentAnalyticsPage,
+  })),
+);
+const CareerExplorerPage = lazy(() =>
+  import('@/features/career-explorer/CareerExplorerPage').then((m) => ({
+    default: m.CareerExplorerPage,
+  })),
+);
+const CareerDetailPage = lazy(() =>
+  import('@/features/career-explorer/CareerDetailPage').then((m) => ({
+    default: m.CareerDetailPage,
+  })),
+);
+const SkillAssessmentPage = lazy(() =>
+  import('@/features/skill-assessment/SkillAssessmentPage').then((m) => ({
+    default: m.SkillAssessmentPage,
+  })),
+);
+const LearningRoadmapPage = lazy(() =>
+  import('@/features/learning-roadmap/LearningRoadmapPage').then((m) => ({
+    default: m.LearningRoadmapPage,
+  })),
+);
+const MockInterviewPage = lazy(() =>
+  import('@/features/mock-interview/MockInterviewPage').then((m) => ({
+    default: m.MockInterviewPage,
+  })),
+);
+const ResumeAnalyzerPage = lazy(() =>
+  import('@/features/resume-analyzer/ResumeAnalyzerPage').then((m) => ({
+    default: m.ResumeAnalyzerPage,
+  })),
+);
+const CareerMentorPage = lazy(() =>
+  import('@/features/career-mentor/CareerMentorPage').then((m) => ({
+    default: m.CareerMentorPage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+
+function withSkeleton(node: ReactNode, label: string) {
+  return <Suspense fallback={<PageSkeleton label={label} />}>{node}</Suspense>;
+}
 
 export const routerConfig = [
   {
     element: <PublicLayout />,
     children: [
-      { path: '/', element: <LandingPage /> },
-      { path: '*', element: <NotFoundPage /> },
+      { path: '/', element: withSkeleton(<LandingPage />, 'Loading CareerTwin AI...') },
+      { path: '*', element: withSkeleton(<NotFoundPage />, 'Loading page...') },
     ],
   },
   {
     path: '/auth',
     element: <AuthLayout />,
     children: [
-      { path: 'sign-in', element: <SignInPage /> },
-      { path: 'sign-up', element: <SignUpPage /> },
-      { path: 'forgot-password', element: <ForgotPasswordPage /> },
-      { path: 'reset-password', element: <ResetPasswordPage /> },
+      { path: 'sign-in', element: withSkeleton(<SignInPage />, 'Loading Sign In...') },
+      { path: 'sign-up', element: withSkeleton(<SignUpPage />, 'Loading Sign Up...') },
+      {
+        path: 'forgot-password',
+        element: withSkeleton(<ForgotPasswordPage />, 'Loading Password Recovery...'),
+      },
+      {
+        path: 'reset-password',
+        element: withSkeleton(<ResetPasswordPage />, 'Loading Password Reset...'),
+      },
     ],
   },
   {
@@ -44,16 +108,32 @@ export const routerConfig = [
       {
         element: <AppShell />,
         children: [
-          { path: '/onboarding', element: <OnboardingPage /> },
-          { path: '/dashboard', element: <DashboardPage /> },
-          { path: '/careers', element: <CareerExplorerPage /> },
-          { path: '/careers/:careerId', element: <CareerDetailPage /> },
-          { path: '/assessments', element: <SkillAssessmentPage /> },
-          { path: '/roadmap', element: <LearningRoadmapPage /> },
-          { path: '/interview', element: <MockInterviewPage /> },
-          { path: '/resume', element: <ResumeAnalyzerPage /> },
-          { path: '/mentor', element: <CareerMentorPage /> },
-          { path: '/settings', element: <SettingsPage /> },
+          { path: '/onboarding', element: withSkeleton(<OnboardingPage />, 'Loading Onboarding...') },
+          { path: '/dashboard', element: withSkeleton(<DashboardPage />, 'Loading Dashboard...') },
+          {
+            path: '/analytics',
+            element: withSkeleton(<StudentAnalyticsPage />, 'Loading Analytics...'),
+          },
+          { path: '/careers', element: withSkeleton(<CareerExplorerPage />, 'Loading Careers...') },
+          {
+            path: '/careers/:careerId',
+            element: withSkeleton(<CareerDetailPage />, 'Loading Career Blueprint...'),
+          },
+          {
+            path: '/assessments',
+            element: withSkeleton(<SkillAssessmentPage />, 'Loading Skill Assessments...'),
+          },
+          { path: '/roadmap', element: withSkeleton(<LearningRoadmapPage />, 'Loading Roadmap...') },
+          {
+            path: '/interview',
+            element: withSkeleton(<MockInterviewPage />, 'Loading Mock Interview...'),
+          },
+          {
+            path: '/resume',
+            element: withSkeleton(<ResumeAnalyzerPage />, 'Loading Resume Analyzer...'),
+          },
+          { path: '/mentor', element: withSkeleton(<CareerMentorPage />, 'Loading AI Mentor...') },
+          { path: '/settings', element: withSkeleton(<SettingsPage />, 'Loading Settings...') },
         ],
       },
     ],

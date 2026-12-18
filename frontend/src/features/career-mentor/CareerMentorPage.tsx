@@ -37,6 +37,41 @@ const DEFAULT_STARTERS = [
   'How can I improve my resume?',
 ];
 
+function renderInlineBold(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function SafeMentorMessageContent({ content }: { content: string }) {
+  const lines = content.split('\n');
+  return (
+    <div className="space-y-1.5 text-xs leading-relaxed sm:text-sm">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return null;
+        if (line.startsWith('- ') || line.startsWith('• ')) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-70" />
+              <span>{renderInlineBold(line.slice(2))}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInlineBold(line)}</p>;
+      })}
+    </div>
+  );
+}
+
 export function CareerMentorPage() {
   const [aiStatus, setAiStatus] = useState<AIStatusResponse | null>(null);
   const [conversations, setConversations] = useState<MentorConversationSummary[]>([]);
@@ -211,7 +246,7 @@ export function CareerMentorPage() {
         <PageHeader
           title="AI Career Mentor"
           description="Loading personalized student context, conversation history, and AI status..."
-          badgeText="Phase 8 AI Mentor"
+          badgeText="AI Career Mentor"
           badgeVariant="ai"
         />
         <LoadingState label="Initializing Career Mentor..." />
@@ -395,9 +430,7 @@ export function CareerMentorPage() {
                         />
                       )}
                     </div>
-                    <p className="whitespace-pre-wrap text-xs leading-relaxed sm:text-sm">
-                      {msg.content}
-                    </p>
+                    <SafeMentorMessageContent content={msg.content} />
                     {msg.role === 'assistant' && msg.cited_evidence.length > 0 && (
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200 pt-2">
                         <span className="text-[11px] font-semibold text-slate-500">

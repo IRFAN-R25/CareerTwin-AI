@@ -6,10 +6,34 @@ export function LoadingState({ label = 'Loading data...' }: { label?: string }) 
   return (
     <div
       role="status"
+      aria-live="polite"
       className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50/70 px-6 py-10 text-center"
     >
       <Loader2 className="h-6 w-6 animate-spin text-royal-600" aria-hidden="true" />
       <p className="mt-3 text-sm font-medium text-slate-700">{label}</p>
+    </div>
+  );
+}
+
+export function PageSkeleton({ label = 'Loading workspace module...' }: { label?: string }) {
+  return (
+    <div role="status" aria-label={label} className="space-y-6">
+      <div className="space-y-2 border-b border-slate-200 pb-5">
+        <div className="h-7 w-56 animate-pulse rounded-md bg-slate-200" />
+        <div className="h-4 w-full max-w-xl animate-pulse rounded bg-slate-100" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[1, 2, 3, 4].map((idx) => (
+          <div key={idx} className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white p-4">
+            <div className="h-3 w-24 rounded bg-slate-200" />
+            <div className="mt-3 h-6 w-16 rounded bg-slate-100" />
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />
+        <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      </div>
     </div>
   );
 }

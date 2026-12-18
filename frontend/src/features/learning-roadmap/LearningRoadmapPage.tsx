@@ -157,7 +157,7 @@ export function LearningRoadmapPage() {
         <PageHeader
           title="Adaptive Learning Roadmap"
           description="Loading your target career milestones, skill gaps, and progress..."
-          badgeText="Phase 5 Active"
+          badgeText="Adaptive Roadmap"
           badgeVariant="ai"
         />
         <LoadingState label="Synchronizing adaptive learning roadmap..." />
@@ -170,7 +170,7 @@ export function LearningRoadmapPage() {
       <PageHeader
         title="Adaptive Learning Roadmap"
         description="Personalized weekly milestones generated from your live skill gaps, prerequisites, and daily study time."
-        badgeText={roadmap ? `Version ${String(roadmap.version_number)}` : 'Phase 5 Active'}
+        badgeText={roadmap ? `Version ${String(roadmap.version_number)}` : 'Adaptive Roadmap'}
         badgeVariant="ai"
         actions={
           <div className="flex flex-wrap gap-2">
@@ -526,25 +526,33 @@ export function LearningRoadmapPage() {
               Demonstrated proficiency vs required role benchmark (0% shown for unassessed skills until assessed).
             </CardDescription>
           </CardHeader>
-          <CardContent className="h-72">
+          <CardContent className="h-80">
             {chartData.length === 0 ? (
               <p className="text-xs text-slate-600">
                 Select a target career to inspect live competency benchmarks.
               </p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 20 }}>
+                <BarChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 48 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                   <XAxis
                     dataKey="skill"
+                    height={56}
                     tick={{ fontSize: 11, fill: '#475569' }}
+                    tickFormatter={(val: string) =>
+                      val.length > 14 ? `${val.slice(0, 13)}…` : val
+                    }
                     interval={0}
                     angle={-18}
                     textAnchor="end"
                   />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#475569' }} />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Legend
+                    verticalAlign="top"
+                    align="right"
+                    wrapperStyle={{ fontSize: 12, paddingBottom: 8 }}
+                  />
                   <Bar
                     dataKey="current"
                     name="Current Assessed (%)"
@@ -574,6 +582,22 @@ export function LearningRoadmapPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
+            {roadmap && roadmap.history.length >= 2 && roadmap.history[0] && roadmap.history[1] && (
+              <div className="rounded-lg border border-royal-200 bg-royal-50/60 p-3 text-xs text-navy-900">
+                <p className="font-semibold">
+                  Latest Version Comparison (v{String(roadmap.history[0].version_number)} vs v
+                  {String(roadmap.history[1].version_number)})
+                </p>
+                <p className="mt-1 text-slate-700">
+                  <strong>Latest ({roadmap.history[0].trigger_source}):</strong>{' '}
+                  {roadmap.history[0].change_summary}
+                </p>
+                <p className="mt-0.5 text-slate-500">
+                  <strong>Prior ({roadmap.history[1].trigger_source}):</strong>{' '}
+                  {roadmap.history[1].change_summary}
+                </p>
+              </div>
+            )}
             {!roadmap || roadmap.history.length === 0 ? (
               <p className="text-xs text-slate-600">
                 No roadmap versions recorded yet. Generate a roadmap to start tracking adaptations.

@@ -225,7 +225,7 @@ export function OnboardingPage() {
       <PageHeader
         title="Student Onboarding & Career Profile"
         description="Configure your academic background, self-reported skills, career interests, and goals."
-        badgeText="Phase 3 Live Persistence"
+        badgeText="Student Profile"
         badgeVariant="ai"
       />
 
@@ -405,7 +405,7 @@ export function OnboardingPage() {
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-emerald-900">
-                          Assessment-Verified Skills (Read-Only from Phase 2)
+                          Assessment-Verified Skills (Read-Only)
                         </span>
                         <Badge variant="success">Verified</Badge>
                       </div>

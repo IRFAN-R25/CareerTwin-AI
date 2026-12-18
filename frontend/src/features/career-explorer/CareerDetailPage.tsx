@@ -278,6 +278,21 @@ export function CareerDetailPage() {
                   </Link>
                 </div>
               )}
+
+              {gapAnalysis?.roadmap_handoff && (
+                <div className="rounded-lg border border-royal-200 bg-royal-50/60 p-3 text-xs text-navy-900">
+                  <p className="font-semibold">Preparation Roadmap Preview</p>
+                  <p className="mt-1 text-slate-700">
+                    Focus areas: {gapAnalysis.roadmap_handoff.foundational_first_skills.slice(0, 3).join(', ') || detail.title} ({String(gapAnalysis.roadmap_handoff.daily_learning_minutes)} min/day)
+                  </p>
+                  <Link
+                    to="/roadmap"
+                    className="mt-2 inline-flex items-center gap-1 font-semibold text-royal-700 underline"
+                  >
+                    Open Adaptive Learning Plan
+                  </Link>
+                </div>
+              )}
             </CardContent>
           </Card>
 

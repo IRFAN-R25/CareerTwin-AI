@@ -13,6 +13,7 @@ import { CareerDetailPage } from '@/features/career-explorer/CareerDetailPage';
 import { CareerExplorerPage } from '@/features/career-explorer/CareerExplorerPage';
 import { CareerMentorPage } from '@/features/career-mentor/CareerMentorPage';
 import { LandingPage } from '@/features/landing/LandingPage';
+import { StudentAnalyticsPage } from '@/features/analytics/StudentAnalyticsPage';
 import { LearningRoadmapPage } from '@/features/learning-roadmap/LearningRoadmapPage';
 import { MockInterviewPage } from '@/features/mock-interview/MockInterviewPage';
 import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
@@ -394,6 +395,78 @@ function mockBackendApiFetch() {
             disclaimer: 'Practice rubric coverage only.',
             created_at: '2026-12-18T10:15:00Z',
             completed_at: '2026-12-18T10:16:00Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    }
+
+    if (url.endsWith('/api/v1/analytics/overview')) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            user_id: '11111111-1111-4111-8111-111111111111',
+            target_career_id: 'ai_engineer',
+            target_career_title: 'AI Engineer',
+            assessments_completed: 2,
+            overall_mastery_score: 76.5,
+            daily_learning_minutes: 60,
+            roadmap_completion_percentage: 25.0,
+            roadmap_completed_tasks: 1,
+            roadmap_total_tasks: 4,
+            estimated_completed_minutes: 30,
+            estimated_remaining_minutes: 90,
+            self_reported_skills: ['Python'],
+            demonstrated_skills: ['Python Programming'],
+            unassessed_categories: ['Database Management'],
+            skill_gap_distribution: { demonstrated_strength: 2, unassessed: 2 },
+            skill_mastery_series: [
+              {
+                category: 'python_programming',
+                category_label: 'Python Programming',
+                proficiency_score: 85.0,
+                demonstrated_level: 'Advanced',
+                questions_answered: 5,
+                is_assessed: true,
+              },
+            ],
+            career_alignment_comparison: [
+              { career_id: 'ai_engineer', title: 'AI Engineer', alignment_score: 78, evidence_coverage: 50 },
+            ],
+            assessment_history_series: [
+              {
+                session_id: 's1',
+                assessment_title: 'Python Programming',
+                category_label: 'Python Programming',
+                overall_score: 85.0,
+                raw_accuracy: 80.0,
+                questions_answered: 5,
+                completed_at: '2026-12-18T10:00:00Z',
+                date_label: '2026-12-18',
+              },
+            ],
+            reassessment_improvements: [
+              {
+                category: 'python_programming',
+                category_label: 'Python Programming',
+                attempts_count: 2,
+                first_score: 65.0,
+                latest_score: 85.0,
+                score_delta: 20.0,
+              },
+            ],
+            roadmap_version_trends: [],
+            interview_performance_series: [],
+            resume_history_series: [],
+            milestones: [
+              {
+                key: 'first_assessment',
+                label: 'First Skill Assessment Verified',
+                completed: true,
+                detail: '2 diagnostic assessment(s) recorded.',
+              },
+            ],
+            disclaimer: 'Verified student analytics only.',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
@@ -1326,5 +1399,22 @@ describe('CareerTwin AI Phase 1-3 Frontend', () => {
     });
     expect(screen.getByText('Top recommendation: AI Engineer')).toBeInTheDocument();
     expect(screen.getAllByText('Simulated AI — development mode').length).toBeGreaterThan(0);
+  });
+
+  it('renders account-scoped charts and reassessment deltas on Phase 9 StudentAnalyticsPage', async () => {
+    mockBackendApiFetch();
+
+    render(
+      <MemoryRouter>
+        <StudentAnalyticsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Student Analytics')).toBeInTheDocument();
+    });
+    expect(screen.getByText('76.5%')).toBeInTheDocument();
+    expect(screen.getByText(/65% → 85% \(\+20%\)/)).toBeInTheDocument();
+    expect(screen.getByText('First Skill Assessment Verified')).toBeInTheDocument();
   });
 });

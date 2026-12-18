@@ -140,8 +140,8 @@ export function DashboardPage() {
             ? `Welcome back, ${session.user.fullName}`
             : 'Student Dashboard'
         }
-        description="Unified overview of your authenticated skill profile, career recommendations, skill gaps, learning roadmap, mock interviews, and resume readiness."
-        badgeText="Phase 7 Secured"
+        description="Unified overview of your verified skill mastery, career recommendations, skill gaps, learning roadmap, mock interviews, and resume readiness."
+        badgeText="Career Intelligence Workspace"
         badgeVariant="ai"
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -152,6 +152,11 @@ export function DashboardPage() {
                 fallbackUsed={recResponse.ai_fallback_used}
               />
             )}
+            <Link to="/analytics">
+              <Button variant="outline" size="sm">
+                View Analytics
+              </Button>
+            </Link>
             <Link to="/mentor">
               <Button variant="ai" size="sm">
                 Ask AI Mentor
@@ -172,8 +177,8 @@ export function DashboardPage() {
       />
 
       <PreviewBanner
-        title="Phase 7 Secured Workspace"
-        description="Authenticated sessions use asymmetric JWKS JWT verification with Row-Level Security schema support. Assessments, recommendations, gap analysis, roadmaps, mock interviews, and resume analysis are isolated to your account."
+        title="Authenticated Career Workspace"
+        description="Your diagnostic assessments, skill gaps, adaptive roadmaps, mock interviews, resume checks, and AI Career Mentor threads are strictly isolated to your account."
       />
 
       {/* Live Backend Connectivity Section */}
@@ -385,7 +390,7 @@ export function DashboardPage() {
                 Roadmap Progress &amp; Today&apos;s Tasks
               </CardTitle>
               <Badge variant={roadmap ? 'success' : 'ai'}>
-                {roadmap ? `${String(roadmap.completion_percentage)}% Done` : 'Phase 5 Ready'}
+                {roadmap ? `${String(roadmap.completion_percentage)}% Done` : 'Ready'}
               </Badge>
             </div>
             <CardDescription>
@@ -457,7 +462,7 @@ export function DashboardPage() {
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle>Placement Preparation</CardTitle>
-              <Badge variant="ai">Phase 6 Live</Badge>
+              <Badge variant="ai">Job Prep Active</Badge>
             </div>
             <CardDescription>Live mock interview practice and privacy-safe resume keyword analysis.</CardDescription>
           </CardHeader>

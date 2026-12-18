@@ -109,7 +109,7 @@ export function LandingPage() {
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-royal-600" aria-hidden="true" />
-                Phase 1 Architecture &amp; UI Foundation
+                Adaptive Career Intelligence Platform
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-royal-600" aria-hidden="true" />

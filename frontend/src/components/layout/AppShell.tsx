@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  BarChart3,
   Bot,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +30,7 @@ interface NavItem {
 
 const APP_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+  { label: 'Analytics', to: '/analytics', icon: BarChart3 },
   { label: 'Onboarding', to: '/onboarding', icon: GraduationCap },
   { label: 'Career Explorer', to: '/careers', icon: Compass },
   { label: 'Skill Assessment', to: '/assessments', icon: ClipboardCheck },
@@ -93,9 +95,15 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen bg-slate-50/70 text-slate-900 lg:flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-navy-900 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
       {/* Desktop Collapsible Sidebar */}
       <aside
-        className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white transition-all duration-200 lg:flex ${
+        className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white transition-all duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen ${
           sidebarCollapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
@@ -139,7 +147,7 @@ export function AppShell() {
         <div className="border-t border-slate-200 p-3">
           {!sidebarCollapsed ? (
             <div className="rounded-lg border border-ai-200 bg-ai-50/60 p-3">
-              <p className="text-xs font-semibold text-navy-900">Phase 7 Secured</p>
+              <p className="text-xs font-semibold text-navy-900">Account Workspace</p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
                 {authMode === 'supabase'
                   ? 'Supabase Auth & Row-Level Security active.'
@@ -149,9 +157,9 @@ export function AppShell() {
           ) : (
             <div
               className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-ai-50 text-xs font-bold text-ai-700"
-              title="Phase 7 Secured Workspace"
+              title="Authenticated CareerTwin Workspace"
             >
-              P7
+              CT
             </div>
           )}
         </div>
@@ -208,8 +216,8 @@ export function AppShell() {
 
       {/* Main Content Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-sm sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => {
@@ -220,15 +228,15 @@ export function AppShell() {
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
-            <div className="lg:hidden">
-              <BrandLogo to="/dashboard" />
+            <div className="shrink-0 lg:hidden">
+              <BrandLogo to="/dashboard" collapsed />
             </div>
             <span className="hidden text-xs font-medium text-slate-500 lg:inline">
               Adaptive Career Intelligence Workspace
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <BackendStatusPill />
             {session && (
               <NavLink
@@ -257,7 +265,11 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8"
+        >
           <Outlet />
         </main>
       </div>
