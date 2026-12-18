@@ -70,7 +70,7 @@ export function SignUpPage() {
         return;
       }
       if (result.session) {
-        navigate('/onboarding', { replace: true });
+        void navigate('/onboarding', { replace: true });
         return;
       }
       setStatusMessage(result.message);

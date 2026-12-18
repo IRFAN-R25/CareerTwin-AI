@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default="CareerTwin AI API", min_length=1, max_length=100)
-    app_version: str = Field(default="0.9.0", pattern=r"^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$")
+    app_version: str = Field(default="0.10.0", pattern=r"^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$")
     app_env: Literal["development", "staging", "production", "test"] = "development"
     debug: bool = False
 
@@ -86,13 +86,20 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_mode(self) -> "Settings":
-        """Prevent legacy unauthenticated mode in non-test environments."""
+        """Enforce fail-closed production and staging security boundaries."""
         if self.auth_mode == "legacy_anonymous" and self.app_env != "test":
             raise ValueError("legacy_anonymous auth_mode is restricted strictly to test runs.")
-        if self.app_env in ("staging", "production") and self.effective_auth_mode != "supabase":
-            raise ValueError(
-                "Staging and production environments require Supabase authentication."
-            )
+        if self.app_env in ("staging", "production"):
+            if self.debug:
+                raise ValueError("DEBUG must be false in staging and production environments.")
+            if self.effective_auth_mode != "supabase":
+                raise ValueError(
+                    "Staging and production environments require Supabase authentication."
+                )
+            if not self.supabase_url.strip().lower().startswith("https://"):
+                raise ValueError("Staging and production SUPABASE_URL must use HTTPS.")
+        if self.app_env == "production" and not self.postgres_configured:
+            raise ValueError("Production environment requires PostgreSQL DATABASE_URL.")
         return self
 
     @property

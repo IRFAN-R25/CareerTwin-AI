@@ -162,7 +162,7 @@ export function SettingsPage() {
     try {
       await deleteAccount(deletePhrase);
       await signOut();
-      navigate('/auth/sign-in', { replace: true });
+      void navigate('/auth/sign-in', { replace: true });
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Account deletion failed.');
       setDeleting(false);

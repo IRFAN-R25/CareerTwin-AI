@@ -177,7 +177,7 @@ export function CareerDetailPage() {
                 value={detail.id}
                 onChange={(e) => {
                   const nextId = e.target.value;
-                  navigate(`/careers/${nextId}`);
+                  void navigate(`/careers/${nextId}`);
                 }}
                 className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-navy-900 focus:border-royal-600 focus:outline-none"
               >

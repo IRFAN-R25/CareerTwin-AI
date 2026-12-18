@@ -52,7 +52,7 @@ export function AppShell() {
     setSigningOut(true);
     try {
       await signOut();
-      navigate('/auth/sign-in', { replace: true });
+      void navigate('/auth/sign-in', { replace: true });
     } finally {
       setSigningOut(false);
     }

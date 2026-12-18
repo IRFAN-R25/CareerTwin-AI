@@ -46,7 +46,7 @@ export function SignInPage() {
     try {
       const result = await signIn({ email: email.trim(), password });
       if (result.success && result.session) {
-        navigate(redirectTarget, { replace: true });
+        void navigate(redirectTarget, { replace: true });
       } else {
         setErrorBanner(result.message);
       }

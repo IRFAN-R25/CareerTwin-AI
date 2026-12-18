@@ -35,7 +35,7 @@ def test_version_endpoint_returns_metadata(client: TestClient) -> None:
     assert response.status_code == 200
 
     data = response.json()
-    assert data["version"] == "0.9.0"
+    assert data["version"] == "0.10.0"
     assert data["api_prefix"] == "/api/v1"
     assert data["ai_provider"] == "none"
     assert "python_version" in data

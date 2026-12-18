@@ -18,9 +18,9 @@ logger = logging.getLogger("careertwin.api")
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup and shutdown lifecycle hooks."""
-    settings = get_settings()
+    settings: Settings = getattr(app.state, "settings", None) or get_settings()
     logger.info(
         "CareerTwin AI API starting",
         extra={
@@ -41,18 +41,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         log_format=resolved_settings.log_format,
     )
 
+    is_prod = resolved_settings.app_env == "production"
     app = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
         description=(
-            "CareerTwin AI backend service (Phase 7 — Secure Auth & Cloud Database Integration). "
+            "CareerTwin AI backend service (v0.10.0). "
             "Adaptive Career Intelligence Engine: Assess -> Recommend -> Learn -> Improve -> Adapt."
         ),
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
         lifespan=lifespan,
     )
+    app.state.settings = resolved_settings
 
     app.add_middleware(
         CORSMiddleware,
@@ -84,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
 
         logger.info(
             "HTTP request completed",

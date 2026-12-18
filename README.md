@@ -15,7 +15,16 @@ Create an AI-powered platform that provides personalized learning paths, career 
 
 `Assess → Recommend → Learn → Improve → Adapt`
 
-**Current Milestone:** **Phase 8 — Advanced AI Intelligence & Personalized Career Mentor** (`v0.8.0` Complete; Phases 1–8 verified locally).
+**Current Milestone:** **Phase 10 Complete — Deployment Ready (`v0.10.0`)**  
+*(Local development & local QA complete; Phase 11 live Supabase, live LLM evaluation, and cloud hosting remain gated on owner credentials.)*
+
+## Feature Inventory (Phases 1–10)
+- **Authentication & Privacy Controls:** RSA-JWKS local auth sandbox & Supabase JWKS verification, email verification flow, data export (JSON), workspace import consent, and permanent account deletion.
+- **Adaptive Skill Assessments:** 72 validated questions across 8 domains with server-side dynamic difficulty scaling and answer protection.
+- **Career Explorer & Skill Gap Engine:** 15 curated career paths, explainable hybrid scoring (`40/25/15/10/10`), skill-based search/filtering, side-by-side comparison, and explicit unknown vs strength gap classification.
+- **Adaptive Learning Roadmap:** Daily time-budgeted weekly plans, task progress persistence, reassessment adaptation preserving completed tasks, and version comparison.
+- **Job Preparation Suite:** Technical & HR Mock Interviews (separate deterministic rubric scores vs qualitative AI semantic feedback) and drag-and-drop Resume Analyzer (in-memory `.pdf`/`.txt`, zero PII stored, explicit opt-in AI consent).
+- **Grounded AI Career Mentor & Analytics:** Streaming SSE mentor chat (`/mentor`) citing verified internal evidence IDs, plus account-scoped Student Analytics (`/analytics`).
 
 ## Technology Stack
 
@@ -51,7 +60,7 @@ careertwin-ai/
 └── tests/                  # Monorepo contract & hygiene checks
 ```
 
-See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and [docs/SECURITY.md](./docs/SECURITY.md) for detailed design decisions and security controls.
+See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md), [docs/SECURITY_AUDIT.md](./docs/SECURITY_AUDIT.md), [docs/TESTING_REPORT.md](./docs/TESTING_REPORT.md), and [docs/DEPLOYMENT_GUIDE.md](./docs/DEPLOYMENT_GUIDE.md) for architecture, security verification, performance metrics, and Phase 11 deployment steps.
 
 ## Installation & Environment Configuration
 
@@ -107,18 +116,11 @@ npm test
 npm run build
 ```
 
-## Current Implementation Status (Phase 8 — `v0.8.0`)
+## Current Implementation Status (`v0.10.0`)
 
-- **Implemented & Verified Locally (Phases 1–8):**
-  - Adaptive Skill Assessments (8 domains, 72 questions) with deterministic difficulty scaling and SQLite/PostgreSQL persistence.
-  - 15-Career Knowledge Base, explainable Hybrid Recommendation Engine, Skill Gap Engine, Adaptive Roadmap Engine, Mock Interview, and PII-safe Resume Analyzer.
-  - Phase 7 Auth & Cloud Schema: RSA-JWKS verification, isolated local test sandbox, Supabase RLS migrations (`0002` and `0003`), account export/deletion.
-  - Phase 8 AI Orchestration & Career Mentor: Provider-independent `AIOrchestrator` (`AI_PROVIDER=none|mock|openai|gemini`), circuit breaker, exponential retries, per-user rate/daily limits, PII scrubbing, prompt-injection filtering, strict Pydantic catalog grounding, and `/mentor` streaming chat with persisted threads and cited evidence chips.
-- **Pending Manual External Setup (Deferred by Scope):**
-  - Live Supabase project credential injection & applying SQL migrations (`0002` / `0003`).
-  - Live OpenAI/Gemini API key injection & staging quality evaluation against `backend/tests/ai_eval_dataset.json`.
-
-## Architecture Decisions & Known Limitations
-
-- **Strict Grounding & Deterministic Authority:** Numerical alignment scores, gap percentages, and interview rubric scores remain deterministically calculated on the backend; optional AI layers never override scores or emit unverified catalog IDs.
-- **AI Transparency Labels:** Every AI-enhanced view explicitly labels `Live AI-assisted`, `Simulated AI — development mode`, or `Rule-based analysis`.
+- **Local Development & Verification Complete:**
+  - `backend/` (`v0.10.0`): 57 Pytest tests passing, 0 Ruff lint/security (`S`) warnings, 0 `pip-audit` vulnerabilities.
+  - `frontend/` (`v0.10.0`): `react-router-dom@7.18.8`, 0 ESLint/TypeScript errors, 14 Vitest tests passing, `vite build` (`47.32 kB` split entry chunk), 0 `npm audit --omit=dev` vulnerabilities.
+  - Monorepo contracts & secret scan (`tests/`): 4 passed.
+- **Pending Owner Action (Phase 11 Cloud Go-Live):**
+  - Follow [docs/PHASE_11_CHECKLIST.md](./docs/PHASE_11_CHECKLIST.md) to configure Supabase Auth/PostgreSQL, apply migrations `0002` & `0003`, run `backend/tests/ai_eval_dataset.json` against a live AI provider if desired, and deploy to hosting.
