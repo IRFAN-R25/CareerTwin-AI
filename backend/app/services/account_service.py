@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import json
 import sqlite3
-import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,7 +13,7 @@ from fastapi import status
 from app.core.auth import AuthenticatedUser, get_isolated_key_manager
 from app.core.config import Settings
 from app.core.exceptions import AppError
-from app.repositories.auth_repository import SQLiteAuthAndAccountRepository
+from app.repositories.auth_repository import AuthAndAccountRepositoryPort
 
 
 class AccountService:
@@ -23,7 +22,7 @@ class AccountService:
     def __init__(
         self,
         *,
-        auth_repo: SQLiteAuthAndAccountRepository,
+        auth_repo: AuthAndAccountRepositoryPort,
         settings: Settings,
     ) -> None:
         self._auth_repo = auth_repo
@@ -152,7 +151,7 @@ class AccountService:
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
 
-            imported_counts: dict[str, int] = {}
+            workspace_bundle: dict[str, Any] = {}
 
             def _tbl_exists(name: str) -> bool:
                 return (
@@ -163,231 +162,181 @@ class AccountService:
                     is not None
                 )
 
-            conn.execute("BEGIN;")
-            try:
-                # 1. Career Profile
-                if _tbl_exists("student_career_profiles"):
-                    row = conn.execute(
-                        """
-                        SELECT profile_json, updated_at
-                        FROM student_career_profiles WHERE client_id = ?;
-                        """,
-                        (source_client_id,),
-                    ).fetchone()
-                    if row:
-                        conn.execute(
-                            """
-                            INSERT OR IGNORE INTO student_career_profiles (
-                                client_id, profile_json, updated_at
-                            )
-                            VALUES (?, ?, ?);
-                            """,
-                            (user.user_id, row["profile_json"], row["updated_at"]),
-                        )
-                        imported_counts["student_career_profiles"] = 1
+            if _tbl_exists("student_career_profiles"):
+                row = conn.execute(
+                    """
+                    SELECT profile_json, updated_at
+                    FROM student_career_profiles WHERE client_id = ?;
+                    """,
+                    (source_client_id,),
+                ).fetchone()
+                if row:
+                    workspace_bundle["career_profile"] = {
+                        "profile": json.loads(row["profile_json"]),
+                        "updated_at": row["updated_at"],
+                    }
 
-                # 2. Assessment sessions -> answers -> results (preserving session linkage)
-                sess_map: dict[str, str] = {}
-                sess_rows = conn.execute(
-                    "SELECT * FROM assessment_sessions WHERE client_id = ?;",
+            sess_rows = conn.execute(
+                "SELECT * FROM assessment_sessions WHERE client_id = ?;",
+                (source_client_id,),
+            ).fetchall()
+            workspace_bundle["assessment_sessions"] = [
+                {
+                    "id": str(srow["id"]),
+                    "session_token_hash": srow["session_token_hash"],
+                    "assessment_id": srow["assessment_id"],
+                    "starting_level": srow["starting_level"],
+                    "status": srow["status"],
+                    "current_difficulty": srow["current_difficulty"],
+                    "consecutive_correct": srow["consecutive_correct"],
+                    "consecutive_struggle": srow["consecutive_struggle"],
+                    "total_questions": srow["total_questions"],
+                    "delivered_question_ids": json.loads(srow["delivered_question_ids_json"]),
+                    "difficulty_history": json.loads(srow["difficulty_history_json"]),
+                    "started_at": srow["started_at"],
+                    "completed_at": srow["completed_at"],
+                }
+                for srow in sess_rows
+            ]
+
+            if _tbl_exists("assessment_answers") and sess_rows:
+                answers_out: list[dict[str, Any]] = []
+                for srow in sess_rows:
+                    sid = str(srow["id"])
+                    arows = conn.execute(
+                        "SELECT * FROM assessment_answers WHERE session_id = ?;",
+                        (sid,),
+                    ).fetchall()
+                    for arow in arows:
+                        answers_out.append(
+                            {
+                                "session_id": sid,
+                                "question_id": arow["question_id"],
+                                "category": arow["category"],
+                                "difficulty": arow["difficulty"],
+                                "selected_index": arow["selected_index"],
+                                "skipped": bool(arow["skipped"]),
+                                "is_correct": bool(arow["is_correct"]),
+                                "question_order": int(arow["question_order"]),
+                                "answered_at": arow["answered_at"],
+                            }
+                        )
+                workspace_bundle["assessment_answers"] = answers_out
+
+            if _tbl_exists("assessment_results"):
+                res_rows = conn.execute(
+                    "SELECT * FROM assessment_results WHERE client_id = ?;",
                     (source_client_id,),
                 ).fetchall()
-                for srow in sess_rows:
-                    new_sid = str(uuid.uuid4())
-                    sess_map[str(srow["id"])] = new_sid
-                    conn.execute(
-                        """
-                        INSERT INTO assessment_sessions (
-                            id, client_id, session_token_hash, assessment_id, starting_level,
-                            status, current_difficulty, consecutive_correct, consecutive_struggle,
-                            total_questions, delivered_question_ids_json, difficulty_history_json,
-                            started_at, completed_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-                        """,
-                        (
-                            new_sid,
-                            user.user_id,
-                            srow["session_token_hash"],
-                            srow["assessment_id"],
-                            srow["starting_level"],
-                            srow["status"],
-                            srow["current_difficulty"],
-                            srow["consecutive_correct"],
-                            srow["consecutive_struggle"],
-                            srow["total_questions"],
-                            srow["delivered_question_ids_json"],
-                            srow["difficulty_history_json"],
-                            srow["started_at"],
-                            srow["completed_at"],
-                        ),
-                    )
-                imported_counts["assessment_sessions"] = len(sess_rows)
+                workspace_bundle["assessment_results"] = [
+                    {
+                        "session_id": str(rrow["session_id"]),
+                        "assessment_id": rrow["assessment_id"],
+                        "overall_score": rrow["overall_score"],
+                        "raw_accuracy": rrow["raw_accuracy"],
+                        "demonstrated_level": rrow["demonstrated_level"],
+                        "evidence_sufficiency": rrow["evidence_sufficiency"],
+                        "summary": json.loads(rrow["summary_json"]),
+                        "created_at": rrow["created_at"],
+                    }
+                    for rrow in res_rows
+                ]
 
-                if _tbl_exists("assessment_answers"):
-                    ans_count = 0
-                    for old_sid, new_sid in sess_map.items():
-                        arows = conn.execute(
-                            "SELECT * FROM assessment_answers WHERE session_id = ?;",
-                            (old_sid,),
-                        ).fetchall()
-                        for arow in arows:
-                            conn.execute(
-                                """
-                                INSERT INTO assessment_answers (
-                                    session_id, question_id, category, difficulty,
-                                    selected_index, skipped, is_correct, question_order, answered_at
-                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-                                """,
-                                (
-                                    new_sid,
-                                    arow["question_id"],
-                                    arow["category"],
-                                    arow["difficulty"],
-                                    arow["selected_index"],
-                                    arow["skipped"],
-                                    arow["is_correct"],
-                                    arow["question_order"],
-                                    arow["answered_at"],
-                                ),
-                            )
-                            ans_count += 1
-                    imported_counts["assessment_answers"] = ans_count
+            if _tbl_exists("student_skill_profiles"):
+                sp = conn.execute(
+                    "SELECT * FROM student_skill_profiles WHERE client_id = ?;",
+                    (source_client_id,),
+                ).fetchone()
+                if sp:
+                    workspace_bundle["skill_profile"] = {
+                        "overall_mastery": sp["overall_mastery"],
+                        "assessments_completed": sp["assessments_completed"],
+                        "profile": json.loads(sp["profile_json"]),
+                        "updated_at": sp["updated_at"],
+                    }
 
-                if _tbl_exists("assessment_results"):
-                    res_rows = conn.execute(
-                        "SELECT * FROM assessment_results WHERE client_id = ?;",
-                        (source_client_id,),
-                    ).fetchall()
-                    for rrow in res_rows:
-                        new_sid = sess_map.get(str(rrow["session_id"]), str(uuid.uuid4()))
-                        summary_obj = json.loads(rrow["summary_json"])
-                        summary_obj["session_id"] = new_sid
-                        conn.execute(
-                            """
-                            INSERT OR IGNORE INTO assessment_results (
-                                session_id, client_id, assessment_id, overall_score, raw_accuracy,
-                                demonstrated_level, evidence_sufficiency, summary_json, created_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-                            """,
-                            (
-                                new_sid,
-                                user.user_id,
-                                rrow["assessment_id"],
-                                rrow["overall_score"],
-                                rrow["raw_accuracy"],
-                                rrow["demonstrated_level"],
-                                rrow["evidence_sufficiency"],
-                                json.dumps(summary_obj),
-                                rrow["created_at"],
-                            ),
-                        )
-                    imported_counts["assessment_results"] = len(res_rows)
+            if _tbl_exists("saved_careers"):
+                sc_rows = conn.execute(
+                    "SELECT * FROM saved_careers WHERE client_id = ?;",
+                    (source_client_id,),
+                ).fetchall()
+                workspace_bundle["saved_careers"] = [
+                    {
+                        "career_id": sc["career_id"],
+                        "notes": sc["notes"],
+                        "saved_at": sc["saved_at"],
+                    }
+                    for sc in sc_rows
+                ]
 
-                # 3. Skill profile
-                if _tbl_exists("student_skill_profiles"):
-                    sp = conn.execute(
-                        "SELECT * FROM student_skill_profiles WHERE client_id = ?;",
-                        (source_client_id,),
-                    ).fetchone()
-                    if sp:
-                        sp_json = json.loads(sp["profile_json"])
-                        sp_json["client_id"] = user.user_id
-                        conn.execute(
-                            """
-                            INSERT OR IGNORE INTO student_skill_profiles (
-                                client_id, overall_mastery, assessments_completed,
-                                profile_json, updated_at
-                            ) VALUES (?, ?, ?, ?, ?);
-                            """,
-                            (
-                                user.user_id,
-                                sp["overall_mastery"],
-                                sp["assessments_completed"],
-                                json.dumps(sp_json),
-                                sp["updated_at"],
-                            ),
-                        )
-                        imported_counts["student_skill_profiles"] = 1
+            if _tbl_exists("learning_roadmaps"):
+                rm = conn.execute(
+                    "SELECT * FROM learning_roadmaps WHERE client_id = ?;",
+                    (source_client_id,),
+                ).fetchone()
+                if rm:
+                    workspace_bundle["active_roadmap"] = {
+                        "career_id": rm["career_id"],
+                        "version_number": rm["version_number"],
+                        "payload": json.loads(rm["payload_json"]),
+                        "updated_at": rm["updated_at"],
+                    }
 
-                # 4. Saved careers
-                if _tbl_exists("saved_careers"):
-                    sc_rows = conn.execute(
-                        "SELECT * FROM saved_careers WHERE client_id = ?;",
-                        (source_client_id,),
-                    ).fetchall()
-                    for sc in sc_rows:
-                        conn.execute(
-                            """
-                            INSERT OR IGNORE INTO saved_careers (
-                                client_id, career_id, notes, saved_at
-                            )
-                            VALUES (?, ?, ?, ?);
-                            """,
-                            (user.user_id, sc["career_id"], sc["notes"], sc["saved_at"]),
-                        )
-                    imported_counts["saved_careers"] = len(sc_rows)
+            if _tbl_exists("roadmap_task_progress"):
+                tp_rows = conn.execute(
+                    "SELECT * FROM roadmap_task_progress WHERE client_id = ?;",
+                    (source_client_id,),
+                ).fetchall()
+                workspace_bundle["roadmap_task_progress"] = [
+                    {
+                        "career_id": tp["career_id"],
+                        "task_id": tp["task_id"],
+                        "completed": bool(tp["completed"]),
+                        "completed_at": tp["completed_at"],
+                        "task_snapshot": json.loads(tp["task_snapshot_json"]),
+                    }
+                    for tp in tp_rows
+                ]
 
-                # 5. Roadmap + task progress + history
-                if _tbl_exists("learning_roadmaps"):
-                    rm = conn.execute(
-                        "SELECT * FROM learning_roadmaps WHERE client_id = ?;",
-                        (source_client_id,),
-                    ).fetchone()
-                    if rm:
-                        rm_payload = json.loads(rm["payload_json"])
-                        rm_payload["client_id"] = user.user_id
-                        conn.execute(
-                            """
-                            INSERT OR IGNORE INTO learning_roadmaps (
-                                client_id, roadmap_id, career_id, version_number,
-                                payload_json, updated_at
-                            ) VALUES (?, ?, ?, ?, ?, ?);
-                            """,
-                            (
-                                user.user_id,
-                                str(uuid.uuid4()),
-                                rm["career_id"],
-                                rm["version_number"],
-                                json.dumps(rm_payload),
-                                rm["updated_at"],
-                            ),
-                        )
-                        imported_counts["learning_roadmaps"] = 1
+            if _tbl_exists("mock_interview_sessions"):
+                iv_rows = conn.execute(
+                    "SELECT * FROM mock_interview_sessions WHERE client_id = ?;",
+                    (source_client_id,),
+                ).fetchall()
+                workspace_bundle["mock_interview_sessions"] = [
+                    {
+                        "career_id": iv["career_id"],
+                        "career_title": iv["career_title"],
+                        "mode": iv["mode"],
+                        "status": iv["status"],
+                        "payload": json.loads(iv["payload_json"]),
+                        "created_at": iv["created_at"],
+                        "completed_at": iv["completed_at"],
+                    }
+                    for iv in iv_rows
+                ]
 
-                if _tbl_exists("roadmap_task_progress"):
-                    tp_rows = conn.execute(
-                        "SELECT * FROM roadmap_task_progress WHERE client_id = ?;",
-                        (source_client_id,),
-                    ).fetchall()
-                    for tp in tp_rows:
-                        conn.execute(
-                            """
-                            INSERT OR IGNORE INTO roadmap_task_progress (
-                                client_id, career_id, task_id, completed,
-                                completed_at, task_snapshot_json
-                            ) VALUES (?, ?, ?, ?, ?, ?);
-                            """,
-                            (
-                                user.user_id,
-                                tp["career_id"],
-                                tp["task_id"],
-                                tp["completed"],
-                                tp["completed_at"],
-                                tp["task_snapshot_json"],
-                            ),
-                        )
-                    imported_counts["roadmap_task_progress"] = len(tp_rows)
+            if _tbl_exists("resume_analyses"):
+                ra_rows = conn.execute(
+                    "SELECT * FROM resume_analyses WHERE client_id = ?;",
+                    (source_client_id,),
+                ).fetchall()
+                workspace_bundle["resume_analyses"] = [
+                    {
+                        "career_id": ra["career_id"],
+                        "career_title": ra["career_title"],
+                        "source_type": ra["source_type"],
+                        "payload": json.loads(ra["payload_json"]),
+                        "created_at": ra["created_at"],
+                    }
+                    for ra in ra_rows
+                ]
 
-                self._auth_repo.record_workspace_import(
-                    conn,
-                    user_id=user.user_id,
-                    source_client_id=source_client_id,
-                    counts=imported_counts,
-                )
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
+        imported_counts = self._auth_repo.import_verified_workspace(
+            user_id=user.user_id,
+            source_client_id=source_client_id,
+            workspace_bundle=workspace_bundle,
+        )
 
         return {
             "imported": True,

@@ -8,7 +8,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass
@@ -36,6 +36,41 @@ class AccountPreferencesRecord:
     weekly_digest_enabled: bool
     telemetry_opt_in: bool
     updated_at: str
+
+
+@runtime_checkable
+class AuthAndAccountRepositoryPort(Protocol):
+    """Repository port decoupling account preferences, export, import, and deletion."""
+
+    def get_preferences(
+        self,
+        user_id: str,
+        default_display_name: str = "",
+    ) -> AccountPreferencesRecord: ...
+
+    def upsert_preferences(
+        self,
+        *,
+        user_id: str,
+        display_name: str,
+        daily_learning_minutes: int,
+        weekly_digest_enabled: bool,
+        telemetry_opt_in: bool,
+    ) -> AccountPreferencesRecord: ...
+
+    def has_workspace_import(self, user_id: str, source_client_id: str) -> bool: ...
+
+    def import_verified_workspace(
+        self,
+        *,
+        user_id: str,
+        source_client_id: str,
+        workspace_bundle: dict[str, Any],
+    ) -> dict[str, int]: ...
+
+    def export_all_user_data(self, user_id: str) -> dict[str, Any]: ...
+
+    def delete_all_user_data(self, user_id: str) -> dict[str, int]: ...
 
 
 def hash_secret(secret_value: str) -> str:
@@ -354,6 +389,220 @@ class SQLiteAuthAndAccountRepository:
             """,
             (user_id, source_client_id, json.dumps(counts), datetime.now(UTC).isoformat()),
         )
+
+    def import_verified_workspace(
+        self,
+        *,
+        user_id: str,
+        source_client_id: str,
+        workspace_bundle: dict[str, Any],
+    ) -> dict[str, int]:
+        """Transactionally persist an extracted verified workspace bundle into SQLite."""
+        import uuid
+
+        imported_counts: dict[str, int] = {}
+        with self._connect() as conn:
+            def _tbl_exists(name: str) -> bool:
+                return (
+                    conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?;",
+                        (name,),
+                    ).fetchone()
+                    is not None
+                )
+
+            conn.execute("BEGIN;")
+            try:
+                cp = workspace_bundle.get("career_profile")
+                if cp and _tbl_exists("student_career_profiles"):
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO student_career_profiles (
+                            client_id, profile_json, updated_at
+                        ) VALUES (?, ?, ?);
+                        """,
+                        (user_id, json.dumps(cp["profile"]), cp["updated_at"]),
+                    )
+                    imported_counts["student_career_profiles"] = 1
+
+                sess_map: dict[str, str] = {}
+                sessions = workspace_bundle.get("assessment_sessions", [])
+                if sessions and _tbl_exists("assessment_sessions"):
+                    for srow in sessions:
+                        new_sid = str(uuid.uuid4())
+                        sess_map[str(srow["id"])] = new_sid
+                        conn.execute(
+                            """
+                            INSERT INTO assessment_sessions (
+                                id, client_id, session_token_hash, assessment_id, starting_level,
+                                status, current_difficulty, consecutive_correct,
+                                consecutive_struggle, total_questions, delivered_question_ids_json,
+                                difficulty_history_json, started_at, completed_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                new_sid,
+                                user_id,
+                                srow["session_token_hash"],
+                                srow["assessment_id"],
+                                srow["starting_level"],
+                                srow["status"],
+                                srow["current_difficulty"],
+                                srow["consecutive_correct"],
+                                srow["consecutive_struggle"],
+                                srow["total_questions"],
+                                json.dumps(srow["delivered_question_ids"]),
+                                json.dumps(srow["difficulty_history"]),
+                                srow["started_at"],
+                                srow["completed_at"],
+                            ),
+                        )
+                    imported_counts["assessment_sessions"] = len(sessions)
+
+                answers = workspace_bundle.get("assessment_answers", [])
+                if answers and _tbl_exists("assessment_answers"):
+                    ans_count = 0
+                    for arow in answers:
+                        mapped_sid = sess_map.get(str(arow["session_id"]))
+                        if not mapped_sid:
+                            continue
+                        conn.execute(
+                            """
+                            INSERT INTO assessment_answers (
+                                session_id, question_id, category, difficulty,
+                                selected_index, skipped, is_correct, question_order, answered_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                mapped_sid,
+                                arow["question_id"],
+                                arow["category"],
+                                arow["difficulty"],
+                                arow["selected_index"],
+                                arow["skipped"],
+                                arow["is_correct"],
+                                arow["question_order"],
+                                arow["answered_at"],
+                            ),
+                        )
+                        ans_count += 1
+                    imported_counts["assessment_answers"] = ans_count
+
+                results = workspace_bundle.get("assessment_results", [])
+                if results and _tbl_exists("assessment_results"):
+                    for rrow in results:
+                        new_sid = sess_map.get(str(rrow["session_id"]), str(uuid.uuid4()))
+                        summary_obj = dict(rrow["summary"])
+                        summary_obj["session_id"] = new_sid
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO assessment_results (
+                                session_id, client_id, assessment_id, overall_score, raw_accuracy,
+                                demonstrated_level, evidence_sufficiency, summary_json, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                new_sid,
+                                user_id,
+                                rrow["assessment_id"],
+                                rrow["overall_score"],
+                                rrow["raw_accuracy"],
+                                rrow["demonstrated_level"],
+                                rrow["evidence_sufficiency"],
+                                json.dumps(summary_obj),
+                                rrow["created_at"],
+                            ),
+                        )
+                    imported_counts["assessment_results"] = len(results)
+
+                sp = workspace_bundle.get("skill_profile")
+                if sp and _tbl_exists("student_skill_profiles"):
+                    sp_json = dict(sp["profile"])
+                    sp_json["client_id"] = user_id
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO student_skill_profiles (
+                            client_id, overall_mastery, assessments_completed,
+                            profile_json, updated_at
+                        ) VALUES (?, ?, ?, ?, ?);
+                        """,
+                        (
+                            user_id,
+                            sp["overall_mastery"],
+                            sp["assessments_completed"],
+                            json.dumps(sp_json),
+                            sp["updated_at"],
+                        ),
+                    )
+                    imported_counts["student_skill_profiles"] = 1
+
+                saved = workspace_bundle.get("saved_careers", [])
+                if saved and _tbl_exists("saved_careers"):
+                    for sc in saved:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO saved_careers (
+                                client_id, career_id, notes, saved_at
+                            ) VALUES (?, ?, ?, ?);
+                            """,
+                            (user_id, sc["career_id"], sc["notes"], sc["saved_at"]),
+                        )
+                    imported_counts["saved_careers"] = len(saved)
+
+                rm = workspace_bundle.get("active_roadmap")
+                if rm and _tbl_exists("learning_roadmaps"):
+                    rm_payload = dict(rm["payload"])
+                    rm_payload["client_id"] = user_id
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO learning_roadmaps (
+                            client_id, roadmap_id, career_id, version_number,
+                            payload_json, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            user_id,
+                            str(uuid.uuid4()),
+                            rm["career_id"],
+                            rm["version_number"],
+                            json.dumps(rm_payload),
+                            rm["updated_at"],
+                        ),
+                    )
+                    imported_counts["learning_roadmaps"] = 1
+
+                tasks = workspace_bundle.get("roadmap_task_progress", [])
+                if tasks and _tbl_exists("roadmap_task_progress"):
+                    for tp in tasks:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO roadmap_task_progress (
+                                client_id, career_id, task_id, completed,
+                                completed_at, task_snapshot_json
+                            ) VALUES (?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                user_id,
+                                tp["career_id"],
+                                tp["task_id"],
+                                tp["completed"],
+                                tp["completed_at"],
+                                json.dumps(tp["task_snapshot"]),
+                            ),
+                        )
+                    imported_counts["roadmap_task_progress"] = len(tasks)
+
+                self.record_workspace_import(
+                    conn,
+                    user_id=user_id,
+                    source_client_id=source_client_id,
+                    counts=imported_counts,
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        return imported_counts
 
     def delete_all_user_data(self, user_id: str) -> dict[str, int]:
         """Atomically delete every application record owned by user_id."""

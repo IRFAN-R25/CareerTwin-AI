@@ -13,6 +13,7 @@ import { CareerDetailPage } from '@/features/career-explorer/CareerDetailPage';
 import { CareerExplorerPage } from '@/features/career-explorer/CareerExplorerPage';
 import { CareerMentorPage } from '@/features/career-mentor/CareerMentorPage';
 import { LandingPage } from '@/features/landing/LandingPage';
+import { validatePassword } from '@/schemas/validation';
 import { StudentAnalyticsPage } from '@/features/analytics/StudentAnalyticsPage';
 import { LearningRoadmapPage } from '@/features/learning-roadmap/LearningRoadmapPage';
 import { MockInterviewPage } from '@/features/mock-interview/MockInterviewPage';
@@ -1498,5 +1499,10 @@ describe('CareerTwin AI Phase 1-3 Frontend', () => {
     expect(screen.getByText('76.5%')).toBeInTheDocument();
     expect(screen.getByText(/65% → 85% \(\+20%\)/)).toBeInTheDocument();
     expect(screen.getByText('First Skill Assessment Verified')).toBeInTheDocument();
+  });
+
+  it('enforces 8-character minimum password validation cleanly', () => {
+    expect(validatePassword('Pass123')).toBe('Password must be at least 8 characters.');
+    expect(validatePassword('Pass1234', true)).toBeUndefined();
   });
 });

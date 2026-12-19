@@ -57,9 +57,25 @@ def test_no_hardcoded_secrets_in_source() -> None:
 
 
 def test_no_real_env_files_committed() -> None:
-    """Ensure local .env files are not created inside repo templates unexpectedly."""
-    for folder in [REPO_ROOT, REPO_ROOT / "frontend", REPO_ROOT / "backend"]:
-        assert not (folder / ".env").exists(), f"Unexpected .env file present in {folder}"
+    """Ensure real .env files are gitignored and never tracked/committed in Git."""
+    import subprocess
+
+    tracked = subprocess.check_output(
+        ["git", "-C", str(REPO_ROOT), "ls-files"],
+        text=True,
+        encoding="utf-8",
+    ).splitlines()
+    bad_tracked = [
+        path for path in tracked if path.endswith(".env") or (".env." in path and not path.endswith(".example"))
+    ]
+    assert bad_tracked == [], f"Real .env files must never be committed: {bad_tracked}"
+
+    for ignored_target in ["backend/.env", "frontend/.env", ".env"]:
+        proc = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "check-ignore", "-q", ignored_target],
+            check=False,
+        )
+        assert proc.returncode == 0, f"{ignored_target} is not ignored by .gitignore"
 
 
 def test_gitignore_excludes_env_and_dependencies() -> None:

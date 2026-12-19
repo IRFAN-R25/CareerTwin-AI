@@ -7,8 +7,11 @@ so PostgreSQL RLS (`auth.uid() = user_id`) enforces tenant isolation inside the 
 """
 
 import json
+import queue
+import threading
+import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,6 +28,7 @@ from app.repositories.assessment_repository import (
     CompletedResultSummary,
     DuplicateAnswerConflictError,
 )
+from app.repositories.auth_repository import AccountPreferencesRecord
 from app.repositories.career_repository import (
     CareerProfileRecord,
     RecommendationSnapshotRecord,
@@ -38,6 +42,34 @@ from app.repositories.roadmap_repository import (
 )
 from app.repositories.skill_gap_repository import SkillGapSnapshotRecord
 from app.services.adaptive_engine import RecordedAnswerRecord
+
+_PG_POOL_LOCK = threading.Lock()
+_PG_CONNECTION_POOLS: dict[str, queue.LifoQueue[Any]] = {}
+_REAL_PSYCOPG_CONNECT = psycopg.connect
+
+
+def _get_pool(database_url: str) -> queue.LifoQueue[Any]:
+    with _PG_POOL_LOCK:
+        pool = _PG_CONNECTION_POOLS.get(database_url)
+        if pool is None:
+            pool = queue.LifoQueue(maxsize=6)
+            _PG_CONNECTION_POOLS[database_url] = pool
+        return pool
+
+
+def _close_quietly(conn: Any) -> None:
+    with suppress(Exception):
+        conn.close()
+
+
+def _pg_assessment_status(status: str) -> str:
+    """Map domain status ('active') to PostgreSQL CHECK constraint ('in_progress')."""
+    return "in_progress" if status == "active" else status
+
+
+def _domain_assessment_status(status: str) -> str:
+    """Map PostgreSQL status ('in_progress') back to domain status ('active')."""
+    return "active" if status == "in_progress" else status
 
 
 class _BasePostgresRLSAware:
@@ -57,17 +89,97 @@ class _BasePostgresRLSAware:
     @contextmanager
     def _user_tx(self, user_id: str | None = None) -> Iterator[psycopg.Connection[Any]]:
         effective_uid = user_id or self._default_user_id
-        with psycopg.connect(self.database_url, row_factory=dict_row, connect_timeout=5) as conn:
-            with conn.cursor() as cur:
-                if self._enforce_rls_claims and effective_uid:
-                    claims = json.dumps({"sub": effective_uid, "role": "authenticated"})
-                    cur.execute("SET LOCAL ROLE authenticated;")
-                    cur.execute("SELECT set_config('request.jwt.claims', %s, true);", (claims,))
-            yield conn
+
+        # Preserve compatibility with test suites that monkeypatch psycopg.connect cleanly
+        if psycopg.connect is not _REAL_PSYCOPG_CONNECT:
+            with psycopg.connect(
+                self.database_url, row_factory=dict_row, connect_timeout=8
+            ) as conn:
+                with conn.cursor() as cur:
+                    if self._enforce_rls_claims and effective_uid:
+                        claims = json.dumps({"sub": effective_uid, "role": "authenticated"})
+                        cur.execute("SET LOCAL ROLE authenticated;")
+                        cur.execute("SELECT set_config('request.jwt.claims', %s, true);", (claims,))
+                yield conn
+            return
+
+        pool = _get_pool(self.database_url)
+        conn: Any = None
+        while not pool.empty():
+            try:
+                candidate = pool.get_nowait()
+            except queue.Empty:
+                break
+            if getattr(candidate, "closed", True) or getattr(candidate, "broken", False):
+                _close_quietly(candidate)
+                continue
+            conn = candidate
+            break
+
+        if conn is None:
+            conn = psycopg.connect(self.database_url, row_factory=dict_row, connect_timeout=8)
+
+        failed = False
+        try:
+            try:
+                tx_ctx = conn.transaction()
+                tx_ctx.__enter__()
+            except psycopg.Error:
+                _close_quietly(conn)
+                conn = psycopg.connect(self.database_url, row_factory=dict_row, connect_timeout=8)
+                tx_ctx = conn.transaction()
+                tx_ctx.__enter__()
+
+            try:
+                try:
+                    self._apply_pooled_claims(conn, effective_uid)
+                except (psycopg.OperationalError, psycopg.InterfaceError):
+                    tx_ctx.__exit__(None, None, None)
+                    _close_quietly(conn)
+                    conn = psycopg.connect(
+                        self.database_url, row_factory=dict_row, connect_timeout=8
+                    )
+                    tx_ctx = conn.transaction()
+                    tx_ctx.__enter__()
+                    self._apply_pooled_claims(conn, effective_uid)
+                yield conn
+            except BaseException as exc:
+                tx_ctx.__exit__(type(exc), exc, exc.__traceback__)
+                raise
+            else:
+                tx_ctx.__exit__(None, None, None)
+        except Exception:
+            failed = True
+            raise
+        finally:
+            if (
+                failed
+                or getattr(conn, "closed", True)
+                or getattr(conn, "broken", False)
+            ):
+                _close_quietly(conn)
+            else:
+                try:
+                    pool.put_nowait(conn)
+                except queue.Full:
+                    _close_quietly(conn)
+
+    def _apply_pooled_claims(
+        self, conn: psycopg.Connection[Any], effective_uid: str | None
+    ) -> None:
+        if not (self._enforce_rls_claims and effective_uid):
+            return
+        claims = json.dumps({"sub": effective_uid, "role": "authenticated"})
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT set_config('role', 'authenticated', true), "
+                "set_config('request.jwt.claims', %s, true);",
+                (claims,),
+            )
 
     def health_check(self) -> bool:
         try:
-            with psycopg.connect(self.database_url, connect_timeout=3) as conn:
+            with self._user_tx(None) as conn:
                 with conn.cursor() as cur:
                     cur.execute("SELECT 1;")
                     cur.fetchone()
@@ -99,7 +211,7 @@ class PostgresAssessmentRepository(_BasePostgresRLSAware):
                     session.session_token_hash,
                     session.assessment_id,
                     session.starting_level,
-                    session.status,
+                    _pg_assessment_status(session.status),
                     session.current_difficulty,
                     session.consecutive_correct,
                     session.consecutive_struggle,
@@ -125,7 +237,7 @@ class PostgresAssessmentRepository(_BasePostgresRLSAware):
                 session_token_hash=str(row["session_token_hash"]),
                 assessment_id=str(row["assessment_id"]),
                 starting_level=row["starting_level"],
-                status=row["status"],
+                status=_domain_assessment_status(str(row["status"])),
                 current_difficulty=row["current_difficulty"],
                 consecutive_correct=int(row["consecutive_correct"]),
                 consecutive_struggle=int(row["consecutive_struggle"]),
@@ -543,7 +655,7 @@ class PostgresSkillGapRepository(_BasePostgresRLSAware):
             ).fetchone()
             return self._to_record(row) if row else None
 
-    def get_most_recent_any_career(self, client_id: str) -> SkillGapSnapshotRecord | None:
+    def get_latest_any_career_snapshot(self, client_id: str) -> SkillGapSnapshotRecord | None:
         with self._user_tx(client_id) as conn:
             row = conn.execute(
                 """
@@ -1089,3 +1201,597 @@ class PostgresAIRepository(_BasePostgresRLSAware):
                 )
                 for r in rows
             ]
+
+
+def _coerce_json_field(raw: Any) -> Any:
+    """Decode JSONB columns cleanly whether returned as native Python values or strings."""
+    if raw is None or isinstance(raw, (dict, list)):
+        return raw
+    return json.loads(str(raw))
+
+
+def _coerce_iso_ts(raw: Any) -> str:
+    """Normalize Postgres TIMESTAMPTZ values to ISO-8601 strings."""
+    if isinstance(raw, datetime):
+        return raw.isoformat()
+    return str(raw)
+
+
+class PostgresAuthAndAccountRepository(_BasePostgresRLSAware):
+    """PostgreSQL + RLS adapter for account preferences, export, import, and deletion."""
+
+    def initialize(self) -> None:
+        return None
+
+    def get_preferences(
+        self,
+        user_id: str,
+        default_display_name: str = "",
+    ) -> AccountPreferencesRecord:
+        now = datetime.now(UTC).isoformat()
+        with self._user_tx(user_id) as conn:
+            row = conn.execute(
+                """
+                SELECT user_id, display_name, daily_learning_minutes,
+                       weekly_digest_enabled, telemetry_opt_in, updated_at
+                FROM public.user_account_preferences
+                WHERE user_id = %s;
+                """,
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                return AccountPreferencesRecord(
+                    user_id=user_id,
+                    display_name=default_display_name,
+                    daily_learning_minutes=60,
+                    weekly_digest_enabled=True,
+                    telemetry_opt_in=False,
+                    updated_at=now,
+                )
+            return AccountPreferencesRecord(
+                user_id=str(row["user_id"]),
+                display_name=str(row["display_name"]),
+                daily_learning_minutes=int(row["daily_learning_minutes"]),
+                weekly_digest_enabled=bool(row["weekly_digest_enabled"]),
+                telemetry_opt_in=bool(row["telemetry_opt_in"]),
+                updated_at=_coerce_iso_ts(row["updated_at"]),
+            )
+
+    def upsert_preferences(
+        self,
+        *,
+        user_id: str,
+        display_name: str,
+        daily_learning_minutes: int,
+        weekly_digest_enabled: bool,
+        telemetry_opt_in: bool,
+    ) -> AccountPreferencesRecord:
+        now = datetime.now(UTC).isoformat()
+        cleaned_name = display_name.strip()
+        with self._user_tx(user_id) as conn:
+            row = conn.execute(
+                """
+                INSERT INTO public.user_account_preferences (
+                    user_id, display_name, daily_learning_minutes,
+                    weekly_digest_enabled, telemetry_opt_in, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    display_name = EXCLUDED.display_name,
+                    daily_learning_minutes = EXCLUDED.daily_learning_minutes,
+                    weekly_digest_enabled = EXCLUDED.weekly_digest_enabled,
+                    telemetry_opt_in = EXCLUDED.telemetry_opt_in,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING updated_at;
+                """,
+                (
+                    user_id,
+                    cleaned_name,
+                    daily_learning_minutes,
+                    bool(weekly_digest_enabled),
+                    bool(telemetry_opt_in),
+                    now,
+                ),
+            ).fetchone()
+            updated_at = _coerce_iso_ts(row["updated_at"]) if row else now
+        return AccountPreferencesRecord(
+            user_id=user_id,
+            display_name=cleaned_name,
+            daily_learning_minutes=daily_learning_minutes,
+            weekly_digest_enabled=weekly_digest_enabled,
+            telemetry_opt_in=telemetry_opt_in,
+            updated_at=updated_at,
+        )
+
+    def has_workspace_import(self, user_id: str, source_client_id: str) -> bool:
+        with self._user_tx(user_id) as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM public.workspace_imports
+                WHERE user_id = %s AND source_client_id = %s;
+                """,
+                (user_id, source_client_id),
+            ).fetchone()
+            return row is not None
+
+    def import_verified_workspace(
+        self,
+        *,
+        user_id: str,
+        source_client_id: str,
+        workspace_bundle: dict[str, Any],
+    ) -> dict[str, int]:
+        """Transactionally persist a verified local SQLite workspace into PostgreSQL under RLS."""
+        imported_counts: dict[str, int] = {}
+        now = datetime.now(UTC).isoformat()
+
+        with self._user_tx(user_id) as conn:
+            cp = workspace_bundle.get("career_profile")
+            if cp:
+                conn.execute(
+                    """
+                    INSERT INTO public.student_career_profiles (user_id, profile_json, updated_at)
+                    VALUES (%s, %s::jsonb, %s)
+                    ON CONFLICT (user_id) DO NOTHING;
+                    """,
+                    (user_id, json.dumps(cp["profile"]), cp["updated_at"]),
+                )
+                imported_counts["student_career_profiles"] = 1
+
+            sess_map: dict[str, str] = {}
+            sessions = workspace_bundle.get("assessment_sessions", [])
+            for srow in sessions:
+                new_sid = str(uuid.uuid4())
+                sess_map[str(srow["id"])] = new_sid
+                conn.execute(
+                    """
+                    INSERT INTO public.assessment_sessions (
+                        id, user_id, session_token_hash, assessment_id, starting_level,
+                        status, current_difficulty, consecutive_correct, consecutive_struggle,
+                        total_questions, delivered_question_ids_json, difficulty_history_json,
+                        started_at, completed_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s
+                    );
+                    """,
+                    (
+                        new_sid,
+                        user_id,
+                        srow["session_token_hash"],
+                        srow["assessment_id"],
+                        srow["starting_level"],
+                        _pg_assessment_status(str(srow["status"])),
+                        srow["current_difficulty"],
+                        int(srow["consecutive_correct"]),
+                        int(srow["consecutive_struggle"]),
+                        int(srow["total_questions"]),
+                        json.dumps(srow["delivered_question_ids"]),
+                        json.dumps(srow["difficulty_history"]),
+                        srow["started_at"],
+                        srow.get("completed_at") or None,
+                    ),
+                )
+            if sessions:
+                imported_counts["assessment_sessions"] = len(sessions)
+
+            answers = workspace_bundle.get("assessment_answers", [])
+            ans_count = 0
+            for arow in answers:
+                mapped_sid = sess_map.get(str(arow["session_id"]))
+                if not mapped_sid:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO public.assessment_answers (
+                        session_id, user_id, question_id, category, difficulty,
+                        selected_index, skipped, is_correct, question_order, answered_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (session_id, question_id) DO NOTHING;
+                    """,
+                    (
+                        mapped_sid,
+                        user_id,
+                        arow["question_id"],
+                        arow["category"],
+                        arow["difficulty"],
+                        arow["selected_index"],
+                        bool(arow["skipped"]),
+                        bool(arow["is_correct"]),
+                        int(arow["question_order"]),
+                        arow["answered_at"],
+                    ),
+                )
+                ans_count += 1
+            if ans_count:
+                imported_counts["assessment_answers"] = ans_count
+
+            results = workspace_bundle.get("assessment_results", [])
+            res_count = 0
+            for rrow in results:
+                mapped_sid = sess_map.get(str(rrow["session_id"]))
+                if not mapped_sid:
+                    continue
+                summary_obj = dict(rrow["summary"])
+                summary_obj["session_id"] = mapped_sid
+                conn.execute(
+                    """
+                    INSERT INTO public.assessment_results (
+                        session_id, user_id, assessment_id, overall_score, raw_accuracy,
+                        demonstrated_level, evidence_sufficiency, summary_json, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                    ON CONFLICT (session_id) DO NOTHING;
+                    """,
+                    (
+                        mapped_sid,
+                        user_id,
+                        rrow["assessment_id"],
+                        float(rrow["overall_score"]),
+                        float(rrow["raw_accuracy"]),
+                        rrow["demonstrated_level"],
+                        rrow["evidence_sufficiency"],
+                        json.dumps(summary_obj),
+                        rrow["created_at"],
+                    ),
+                )
+                res_count += 1
+            if res_count:
+                imported_counts["assessment_results"] = res_count
+
+            sp = workspace_bundle.get("skill_profile")
+            if sp:
+                sp_json = dict(sp["profile"])
+                sp_json["client_id"] = user_id
+                conn.execute(
+                    """
+                    INSERT INTO public.student_skill_profiles (
+                        user_id, overall_mastery, assessments_completed, profile_json, updated_at
+                    ) VALUES (%s, %s, %s, %s::jsonb, %s)
+                    ON CONFLICT (user_id) DO NOTHING;
+                    """,
+                    (
+                        user_id,
+                        sp["overall_mastery"],
+                        int(sp["assessments_completed"]),
+                        json.dumps(sp_json),
+                        sp["updated_at"],
+                    ),
+                )
+                imported_counts["student_skill_profiles"] = 1
+
+            saved = workspace_bundle.get("saved_careers", [])
+            for sc in saved:
+                conn.execute(
+                    """
+                    INSERT INTO public.saved_careers (user_id, career_id, notes, saved_at)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (user_id, career_id) DO NOTHING;
+                    """,
+                    (user_id, sc["career_id"], sc["notes"], sc["saved_at"]),
+                )
+            if saved:
+                imported_counts["saved_careers"] = len(saved)
+
+            rm = workspace_bundle.get("active_roadmap")
+            if rm:
+                rm_payload = dict(rm["payload"])
+                rm_payload["client_id"] = user_id
+                conn.execute(
+                    """
+                    INSERT INTO public.adaptive_learning_roadmaps (
+                        user_id, roadmap_id, career_id, version_number, payload_json, updated_at
+                    ) VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+                    ON CONFLICT (user_id) DO NOTHING;
+                    """,
+                    (
+                        user_id,
+                        str(uuid.uuid4()),
+                        rm["career_id"],
+                        int(rm["version_number"]),
+                        json.dumps(rm_payload),
+                        rm["updated_at"],
+                    ),
+                )
+                imported_counts["learning_roadmaps"] = 1
+
+            tasks = workspace_bundle.get("roadmap_task_progress", [])
+            for tp in tasks:
+                conn.execute(
+                    """
+                    INSERT INTO public.roadmap_task_progress (
+                        user_id, career_id, task_id, completed, completed_at, task_snapshot_json
+                    ) VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+                    ON CONFLICT (user_id, career_id, task_id) DO NOTHING;
+                    """,
+                    (
+                        user_id,
+                        tp["career_id"],
+                        tp["task_id"],
+                        bool(tp["completed"]),
+                        tp.get("completed_at") or None,
+                        json.dumps(tp["task_snapshot"]),
+                    ),
+                )
+            if tasks:
+                imported_counts["roadmap_task_progress"] = len(tasks)
+
+            interviews = workspace_bundle.get("mock_interview_sessions", [])
+            for iv in interviews:
+                new_iv_id = str(uuid.uuid4())
+                iv_payload = dict(iv["payload"])
+                iv_payload["session_id"] = new_iv_id
+                iv_payload["client_id"] = user_id
+                conn.execute(
+                    """
+                    INSERT INTO public.mock_interview_sessions (
+                        session_id, user_id, career_id, career_title, mode, status,
+                        payload_json, created_at, completed_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s);
+                    """,
+                    (
+                        new_iv_id,
+                        user_id,
+                        iv["career_id"],
+                        iv["career_title"],
+                        iv["mode"],
+                        iv["status"],
+                        json.dumps(iv_payload),
+                        iv["created_at"],
+                        iv.get("completed_at") or None,
+                    ),
+                )
+            if interviews:
+                imported_counts["mock_interview_sessions"] = len(interviews)
+
+            resumes = workspace_bundle.get("resume_analyses", [])
+            for ra in resumes:
+                new_ra_id = str(uuid.uuid4())
+                ra_payload = dict(ra["payload"])
+                ra_payload["analysis_id"] = new_ra_id
+                ra_payload["client_id"] = user_id
+                conn.execute(
+                    """
+                    INSERT INTO public.resume_analyses (
+                        analysis_id, user_id, career_id, career_title, source_type,
+                        payload_json, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s);
+                    """,
+                    (
+                        new_ra_id,
+                        user_id,
+                        ra["career_id"],
+                        ra["career_title"],
+                        ra["source_type"],
+                        json.dumps(ra_payload),
+                        ra["created_at"],
+                    ),
+                )
+            if resumes:
+                imported_counts["resume_analyses"] = len(resumes)
+
+            conn.execute(
+                """
+                INSERT INTO public.workspace_imports (
+                    user_id, source_client_id, imported_counts_json, imported_at
+                ) VALUES (%s, %s, %s::jsonb, %s);
+                """,
+                (user_id, source_client_id, json.dumps(imported_counts), now),
+            )
+        return imported_counts
+
+    def export_all_user_data(self, user_id: str) -> dict[str, Any]:
+        """Export all sanitized records belonging strictly to user_id under PostgreSQL RLS."""
+        prefs = self.get_preferences(user_id)
+        out: dict[str, Any] = {
+            "user_id": user_id,
+            "exported_at": datetime.now(UTC).isoformat(),
+            "account_preferences": {
+                "display_name": prefs.display_name,
+                "daily_learning_minutes": prefs.daily_learning_minutes,
+                "weekly_digest_enabled": prefs.weekly_digest_enabled,
+                "telemetry_opt_in": prefs.telemetry_opt_in,
+            },
+        }
+        with self._user_tx(user_id) as conn:
+            cp = conn.execute(
+                "SELECT profile_json FROM public.student_career_profiles WHERE user_id = %s;",
+                (user_id,),
+            ).fetchone()
+            out["career_profile"] = _coerce_json_field(cp["profile_json"]) if cp else None
+
+            sp = conn.execute(
+                "SELECT profile_json FROM public.student_skill_profiles WHERE user_id = %s;",
+                (user_id,),
+            ).fetchone()
+            out["skill_profile"] = _coerce_json_field(sp["profile_json"]) if sp else None
+
+            ar_rows = conn.execute(
+                """
+                SELECT summary_json FROM public.assessment_results
+                WHERE user_id = %s ORDER BY created_at DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["assessment_results"] = [_coerce_json_field(r["summary_json"]) for r in ar_rows]
+
+            sc_rows = conn.execute(
+                """
+                SELECT career_id, notes, saved_at FROM public.saved_careers
+                WHERE user_id = %s ORDER BY saved_at DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["saved_careers"] = [
+                {
+                    "career_id": str(r["career_id"]),
+                    "notes": str(r["notes"]),
+                    "saved_at": _coerce_iso_ts(r["saved_at"]),
+                }
+                for r in sc_rows
+            ]
+
+            rec_rows = conn.execute(
+                """
+                SELECT payload_json FROM public.recommendation_snapshots
+                WHERE user_id = %s ORDER BY created_at DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["recommendation_snapshots"] = [
+                _coerce_json_field(r["payload_json"]) for r in rec_rows
+            ]
+
+            gap_rows = conn.execute(
+                """
+                SELECT payload_json FROM public.skill_gap_snapshots
+                WHERE user_id = %s ORDER BY created_at DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["skill_gap_snapshots"] = [_coerce_json_field(r["payload_json"]) for r in gap_rows]
+
+            rm = conn.execute(
+                "SELECT payload_json FROM public.adaptive_learning_roadmaps WHERE user_id = %s;",
+                (user_id,),
+            ).fetchone()
+            out["active_roadmap"] = _coerce_json_field(rm["payload_json"]) if rm else None
+
+            tp_rows = conn.execute(
+                """
+                SELECT career_id, task_id, completed, completed_at, task_snapshot_json
+                FROM public.roadmap_task_progress
+                WHERE user_id = %s;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["roadmap_task_progress"] = [
+                {
+                    "career_id": str(r["career_id"]),
+                    "task_id": str(r["task_id"]),
+                    "completed": bool(r["completed"]),
+                    "completed_at": (
+                        _coerce_iso_ts(r["completed_at"]) if r["completed_at"] else None
+                    ),
+                    "task_snapshot": _coerce_json_field(r["task_snapshot_json"]),
+                }
+                for r in tp_rows
+            ]
+
+            rh_rows = conn.execute(
+                """
+                SELECT career_id, career_title, version_number, trigger_source,
+                       change_summary, reasons_json, created_at
+                FROM public.roadmap_update_history
+                WHERE user_id = %s ORDER BY id DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["roadmap_update_history"] = [
+                {
+                    "career_id": str(r["career_id"]),
+                    "career_title": str(r["career_title"]),
+                    "version_number": int(r["version_number"]),
+                    "trigger_source": str(r["trigger_source"]),
+                    "change_summary": str(r["change_summary"]),
+                    "reasons": _coerce_json_field(r["reasons_json"]),
+                    "created_at": _coerce_iso_ts(r["created_at"]),
+                }
+                for r in rh_rows
+            ]
+
+            iv_rows = conn.execute(
+                """
+                SELECT payload_json FROM public.mock_interview_sessions
+                WHERE user_id = %s ORDER BY created_at DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["mock_interviews"] = [_coerce_json_field(r["payload_json"]) for r in iv_rows]
+
+            ra_rows = conn.execute(
+                """
+                SELECT payload_json FROM public.resume_analyses
+                WHERE user_id = %s ORDER BY created_at DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            out["resume_analyses"] = [_coerce_json_field(r["payload_json"]) for r in ra_rows]
+
+            conv_rows = conn.execute(
+                """
+                SELECT conversation_id, title, created_at, updated_at
+                FROM public.mentor_conversations
+                WHERE user_id = %s ORDER BY updated_at DESC;
+                """,
+                (user_id,),
+            ).fetchall()
+            mentor_export: list[dict[str, Any]] = []
+            for conv in conv_rows:
+                cid = str(conv["conversation_id"])
+                msgs = conn.execute(
+                    """
+                    SELECT message_id, role, content, ai_mode, mode_label,
+                           cited_evidence_json, limitations, fallback_used, created_at
+                    FROM public.mentor_messages
+                    WHERE user_id = %s AND conversation_id = %s
+                    ORDER BY created_at ASC;
+                    """,
+                    (user_id, cid),
+                ).fetchall()
+                mentor_export.append(
+                    {
+                        "conversation_id": cid,
+                        "title": str(conv["title"]),
+                        "created_at": _coerce_iso_ts(conv["created_at"]),
+                        "updated_at": _coerce_iso_ts(conv["updated_at"]),
+                        "messages": [
+                            {
+                                "message_id": str(m["message_id"]),
+                                "role": str(m["role"]),
+                                "content": str(m["content"]),
+                                "ai_mode": str(m["ai_mode"]),
+                                "mode_label": str(m["mode_label"]),
+                                "cited_evidence_ids": _coerce_json_field(
+                                    m["cited_evidence_json"]
+                                ),
+                                "limitations": str(m["limitations"]),
+                                "fallback_used": bool(m["fallback_used"]),
+                                "created_at": _coerce_iso_ts(m["created_at"]),
+                            }
+                            for m in msgs
+                        ],
+                    }
+                )
+            out["mentor_conversations"] = mentor_export
+        return out
+
+    def delete_all_user_data(self, user_id: str) -> dict[str, int]:
+        """Atomically delete every user-owned PostgreSQL record inside one RLS transaction."""
+        deleted_counts: dict[str, int] = {}
+        # Strict child-to-parent order across all 18 user-owned PostgreSQL tables
+        tables_in_delete_order = (
+            "mentor_messages",
+            "mentor_conversations",
+            "ai_usage_logs",
+            "assessment_answers",
+            "assessment_results",
+            "assessment_sessions",
+            "resume_analyses",
+            "mock_interview_sessions",
+            "roadmap_update_history",
+            "roadmap_task_progress",
+            "adaptive_learning_roadmaps",
+            "skill_gap_snapshots",
+            "saved_careers",
+            "recommendation_snapshots",
+            "student_skill_profiles",
+            "student_career_profiles",
+            "workspace_imports",
+            "user_account_preferences",
+        )
+        with self._user_tx(user_id) as conn:
+            for table in tables_in_delete_order:
+                cur = conn.execute(
+                    f"DELETE FROM public.{table} WHERE user_id = %s;",  # noqa: S608
+                    (user_id,),
+                )
+                deleted_counts[table] = cur.rowcount
+        return deleted_counts

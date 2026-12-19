@@ -15,7 +15,12 @@ from app.core.auth import (
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
 from app.core.rate_limit import SlidingWindowRateLimiter, extract_rate_limit_key
-from app.repositories.auth_repository import SQLiteAuthAndAccountRepository, verify_secret
+from app.repositories.auth_repository import (
+    AuthAndAccountRepositoryPort,
+    SQLiteAuthAndAccountRepository,
+    verify_secret,
+)
+from app.repositories.postgres_repositories import PostgresAuthAndAccountRepository
 
 router = APIRouter(tags=["Authentication"])
 
@@ -27,12 +32,26 @@ _auth_rate_limiter_cache: dict[int, SlidingWindowRateLimiter] = {}
 
 def get_auth_repository(
     settings: Annotated[Settings, Depends(get_settings)],
-) -> SQLiteAuthAndAccountRepository:
-    """Return cached auth & account persistence repository."""
+) -> AuthAndAccountRepositoryPort:
+    """Return PostgreSQL + RLS or SQLite account persistence repository."""
+    if settings.postgres_configured:
+        return PostgresAuthAndAccountRepository(settings.database_url)
     repo = _auth_repo_cache.get(settings.database_path)
     if repo is None:
         repo = SQLiteAuthAndAccountRepository(settings.database_path)
         _auth_repo_cache[settings.database_path] = repo
+    return repo
+
+
+def _ensure_sqlite_isolated_repo(
+    repo: AuthAndAccountRepositoryPort,
+) -> SQLiteAuthAndAccountRepository:
+    if not isinstance(repo, SQLiteAuthAndAccountRepository):
+        raise AppError(
+            message="Local test auth requires isolated SQLite test persistence.",
+            code="ISOLATED_AUTH_DISABLED",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
     return repo
 
 
@@ -160,13 +179,14 @@ async def get_isolated_jwks(settings: Annotated[Settings, Depends(get_settings)]
 async def register_student(
     payload: RegisterRequest,
     settings: Annotated[Settings, Depends(get_settings)],
-    repo: Annotated[SQLiteAuthAndAccountRepository, Depends(get_auth_repository)],
+    repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
 ) -> dict[str, Any]:
     """Register an isolated dev/test student requiring email verification before login."""
     _ensure_isolated_test_auth(settings)
+    sqlite_repo = _ensure_sqlite_isolated_repo(repo)
     user_id = str(uuid.uuid4())
     try:
-        user, verification_token = repo.create_test_user(
+        user, verification_token = sqlite_repo.create_test_user(
             user_id=user_id,
             email=payload.email,
             full_name=payload.full_name,
@@ -200,11 +220,12 @@ async def register_student(
 async def verify_student_email(
     payload: VerifyEmailRequest,
     settings: Annotated[Settings, Depends(get_settings)],
-    repo: Annotated[SQLiteAuthAndAccountRepository, Depends(get_auth_repository)],
+    repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
 ) -> dict[str, Any]:
     """Verify student email using the hashed verification token."""
     _ensure_isolated_test_auth(settings)
-    ok = repo.verify_test_user_email(email=payload.email, token=payload.token)
+    sqlite_repo = _ensure_sqlite_isolated_repo(repo)
+    ok = sqlite_repo.verify_test_user_email(email=payload.email, token=payload.token)
     if not ok:
         raise AppError(
             message="Invalid email or verification token.",
@@ -222,11 +243,12 @@ async def verify_student_email(
 async def login_student(
     payload: LoginRequest,
     settings: Annotated[Settings, Depends(get_settings)],
-    repo: Annotated[SQLiteAuthAndAccountRepository, Depends(get_auth_repository)],
+    repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
 ) -> dict[str, Any]:
     """Authenticate student credentials and return an RS256 signed JWT."""
     _ensure_isolated_test_auth(settings)
-    user = repo.get_test_user_by_email(payload.email)
+    sqlite_repo = _ensure_sqlite_isolated_repo(repo)
+    user = sqlite_repo.get_test_user_by_email(payload.email)
     if user is None or not verify_secret(payload.password, user.password_hash):
         raise AppError(
             message="Invalid email or password.",
@@ -273,11 +295,12 @@ async def login_student(
 async def forgot_password(
     payload: ForgotPasswordRequest,
     settings: Annotated[Settings, Depends(get_settings)],
-    repo: Annotated[SQLiteAuthAndAccountRepository, Depends(get_auth_repository)],
+    repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
 ) -> dict[str, Any]:
     """Generate a time-limited password reset token without leaking account existence in cloud."""
     _ensure_isolated_test_auth(settings)
-    token = repo.create_password_reset_token(payload.email)
+    sqlite_repo = _ensure_sqlite_isolated_repo(repo)
+    token = sqlite_repo.create_password_reset_token(payload.email)
     resp: dict[str, Any] = {
         "requested": True,
         "message": (
@@ -297,11 +320,12 @@ async def forgot_password(
 async def reset_password(
     payload: ResetPasswordRequest,
     settings: Annotated[Settings, Depends(get_settings)],
-    repo: Annotated[SQLiteAuthAndAccountRepository, Depends(get_auth_repository)],
+    repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
 ) -> dict[str, Any]:
     """Update student password using a valid non-expired reset token."""
     _ensure_isolated_test_auth(settings)
-    ok = repo.reset_password_with_token(
+    sqlite_repo = _ensure_sqlite_isolated_repo(repo)
+    ok = sqlite_repo.reset_password_with_token(
         email=payload.email,
         token=payload.token,
         new_password=payload.new_password,
@@ -335,7 +359,7 @@ async def logout_student(
 async def get_current_session(
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     settings: Annotated[Settings, Depends(get_settings)],
-    repo: Annotated[SQLiteAuthAndAccountRepository, Depends(get_auth_repository)],
+    repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
 ) -> AuthUserView:
     """Return verified caller metadata derived from JWT claims."""
     prefs = repo.get_preferences(user.user_id)

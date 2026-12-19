@@ -28,5 +28,12 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     css: true,
+    env: {
+      VITE_API_BASE_URL: 'http://127.0.0.1:8000',
+      VITE_AUTH_MODE: 'isolated_test',
+      VITE_SUPABASE_URL: '',
+      VITE_SUPABASE_PUBLISHABLE_KEY: '',
+      VITE_SUPABASE_ANON_KEY: '',
+    },
   },
 });

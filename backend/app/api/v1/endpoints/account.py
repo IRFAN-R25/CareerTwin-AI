@@ -10,7 +10,7 @@ from app.api.v1.endpoints.assessments import enforce_rate_limit
 from app.api.v1.endpoints.auth import get_auth_repository
 from app.core.auth import AuthenticatedUser, require_authenticated_user
 from app.core.config import Settings, get_settings
-from app.repositories.auth_repository import SQLiteAuthAndAccountRepository
+from app.repositories.auth_repository import AuthAndAccountRepositoryPort
 from app.services.account_service import AccountService
 
 router = APIRouter(tags=["Account & Privacy"])
@@ -20,7 +20,7 @@ SESSION_ID_REGEX = re.compile(r"^[a-fA-F0-9-]{36}$")
 
 
 def get_account_service(
-    auth_repo: Annotated[SQLiteAuthAndAccountRepository, Depends(get_auth_repository)],
+    auth_repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AccountService:
     """Construct AccountService wired with persistence and environment configuration."""

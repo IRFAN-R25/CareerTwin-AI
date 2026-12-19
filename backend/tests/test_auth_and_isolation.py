@@ -9,7 +9,11 @@ from types import SimpleNamespace
 import jwt
 import pytest
 from app.api.v1.endpoints.assessments import _rate_limiter_cache, _repository_cache
-from app.api.v1.endpoints.auth import _auth_rate_limiter_cache, _auth_repo_cache
+from app.api.v1.endpoints.auth import (
+    _auth_rate_limiter_cache,
+    _auth_repo_cache,
+    get_auth_repository,
+)
 from app.api.v1.endpoints.careers import _career_repository_cache
 from app.api.v1.endpoints.interviews import _interview_repository_cache
 from app.api.v1.endpoints.resumes import _resume_repository_cache
@@ -21,8 +25,12 @@ from app.core.exceptions import AppError
 from app.data.question_bank import QUESTIONS_BY_ID
 from app.main import create_app
 from app.repositories.assessment_repository import SQLiteAssessmentRepository
+from app.repositories.auth_repository import SQLiteAuthAndAccountRepository
 from app.repositories.career_repository import SQLiteCareerRepository
-from app.repositories.postgres_repositories import PostgresAssessmentRepository
+from app.repositories.postgres_repositories import (
+    PostgresAssessmentRepository,
+    PostgresAuthAndAccountRepository,
+)
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
@@ -552,3 +560,167 @@ def test_rls_migration_sql_contract_and_postgres_claim_context() -> None:
 
     assert any("SET LOCAL ROLE authenticated;" in q for q in executed_sql)
     assert any("request.jwt.claims" in q for q in executed_sql)
+
+
+def test_postgres_auth_and_account_repository_operations_and_factory(tmp_path: Path) -> None:
+    """Verify PostgresAuthAndAccountRepository prefs, export, import, delete, and factory."""
+    pg_settings = Settings(
+        app_env="development",
+        supabase_url="https://demo.supabase.co",
+        database_url="postgresql://fake:pass@host:5432/postgres?sslmode=require",
+    )
+    sqlite_settings = Settings(
+        app_env="test",
+        database_path=str(tmp_path / "factory_check.db"),
+    )
+    assert isinstance(get_auth_repository(pg_settings), PostgresAuthAndAccountRepository)
+    assert isinstance(get_auth_repository(sqlite_settings), SQLiteAuthAndAccountRepository)
+
+    executed: list[tuple[str, object]] = []
+    student_uid = "11111111-1111-4111-8111-111111111111"
+
+    class FakeCursor:
+        def __init__(self, rowcount: int = 1) -> None:
+            self.rowcount = rowcount
+
+        def execute(self, query: str, params: object = None) -> None:
+            executed.append((query, params))
+
+        def fetchone(self) -> dict[str, object] | None:
+            last_sql = executed[-1][0] if executed else ""
+            if "INSERT INTO public.user_account_preferences" in last_sql:
+                return {"updated_at": datetime.now(UTC)}
+            return None
+
+        def fetchall(self) -> list[dict[str, object]]:
+            return []
+
+        def __enter__(self) -> "FakeCursor":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+    class FakeConn:
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+        def execute(self, query: str, params: object = None) -> FakeCursor:
+            executed.append((query, params))
+            return FakeCursor()
+
+        def __enter__(self) -> "FakeConn":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+    import app.repositories.postgres_repositories as pg_mod
+
+    orig_connect = pg_mod.psycopg.connect
+    pg_mod.psycopg.connect = lambda *_a, **_kw: FakeConn()  # type: ignore[assignment]
+    try:
+        repo = PostgresAuthAndAccountRepository("postgresql://fake/db")
+        prefs_default = repo.get_preferences(student_uid, default_display_name="Ada")
+        assert prefs_default.display_name == "Ada"
+
+        prefs_saved = repo.upsert_preferences(
+            user_id=student_uid,
+            display_name="Ada Updated",
+            daily_learning_minutes=90,
+            weekly_digest_enabled=False,
+            telemetry_opt_in=True,
+        )
+        assert prefs_saved.daily_learning_minutes == 90
+        source_cid = "22222222-2222-4222-8222-222222222222"
+        assert repo.has_workspace_import(student_uid, source_cid) is False
+
+        imported = repo.import_verified_workspace(
+            user_id=student_uid,
+            source_client_id="22222222-2222-4222-8222-222222222222",
+            workspace_bundle={
+                "career_profile": {"profile": {"department": "CS"}, "updated_at": "2026-12-19"},
+                "assessment_sessions": [
+                    {
+                        "id": "old-sess-1",
+                        "session_token_hash": "hash123",
+                        "assessment_id": "python_programming",
+                        "starting_level": "beginner",
+                        "status": "completed",
+                        "current_difficulty": "intermediate",
+                        "consecutive_correct": 2,
+                        "consecutive_struggle": 0,
+                        "total_questions": 1,
+                        "delivered_question_ids": ["py-01"],
+                        "difficulty_history": ["beginner"],
+                        "started_at": "2026-12-19T00:00:00Z",
+                        "completed_at": "2026-12-19T00:05:00Z",
+                    }
+                ],
+                "assessment_answers": [
+                    {
+                        "session_id": "old-sess-1",
+                        "question_id": "py-01",
+                        "category": "python_programming",
+                        "difficulty": "beginner",
+                        "selected_index": 0,
+                        "skipped": False,
+                        "is_correct": True,
+                        "question_order": 1,
+                        "answered_at": "2026-12-19T00:01:00Z",
+                    }
+                ],
+            },
+        )
+        assert imported["assessment_sessions"] == 1
+        assert imported["assessment_answers"] == 1
+
+        exported = repo.export_all_user_data(student_uid)
+        assert exported["user_id"] == student_uid
+        assert "mentor_conversations" in exported and "roadmap_update_history" in exported
+
+        deleted = repo.delete_all_user_data(student_uid)
+        assert len(deleted) == 18
+        assert "mentor_messages" in deleted and "user_account_preferences" in deleted
+    finally:
+        pg_mod.psycopg.connect = orig_connect
+
+    # Verify child-to-parent deletion order & RLS session claim injection
+    sql_strings = [q for q, _ in executed]
+    assert any("SET LOCAL ROLE authenticated;" in q for q in sql_strings)
+    del_idx_msg = next(
+        i for i, q in enumerate(sql_strings) if "DELETE FROM public.mentor_messages" in q
+    )
+    del_idx_conv = next(
+        i for i, q in enumerate(sql_strings) if "DELETE FROM public.mentor_conversations" in q
+    )
+    del_idx_ans = next(
+        i for i, q in enumerate(sql_strings) if "DELETE FROM public.assessment_answers" in q
+    )
+    del_idx_sess = next(
+        i for i, q in enumerate(sql_strings) if "DELETE FROM public.assessment_sessions" in q
+    )
+    assert del_idx_msg < del_idx_conv
+    assert del_idx_ans < del_idx_sess
+
+
+def test_password_eight_character_minimum_boundary(tmp_path: Path) -> None:
+    """Verify 7-char passwords fail while 8-char passwords register and authenticate."""
+    with _create_auth_client(tmp_path, name="pw8.db") as c:
+        too_short = c.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Short Pass",
+                "email": "short@example.edu",
+                "password": "Pass123",
+            },
+        )
+        assert too_short.status_code == 422
+
+        tok, _ = _register_verify_login(
+            c,
+            full_name="Eight Char User",
+            email="eightchar@example.edu",
+            password="Pass1234",
+        )
+        assert len(tok) > 20

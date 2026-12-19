@@ -21,6 +21,17 @@ from app.main import create_app
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _isolate_tests_from_dotenv() -> Generator[None, None, None]:
+    """Ensure local unit tests never load developer .env credentials from disk."""
+    original_env_file = Settings.model_config.get("env_file")
+    Settings.model_config["env_file"] = None
+    try:
+        yield
+    finally:
+        Settings.model_config["env_file"] = original_env_file
+
+
 @pytest.fixture
 def test_settings(tmp_path: Path) -> Settings:
     """Provide isolated test settings with a per-test SQLite database for Phase 1-6 suites."""
