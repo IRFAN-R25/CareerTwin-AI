@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { EmptyState, ErrorState, LoadingState, PhaseNotice } from '@/components/ui/StatusStates';
+import { EmptyState, ErrorState, PageSkeleton, PhaseNotice } from '@/components/ui/StatusStates';
 import { AssessmentResultsView } from '@/features/skill-assessment/AssessmentResultsView';
 import {
   completeAssessmentSession,
@@ -429,7 +429,7 @@ export function SkillAssessmentPage() {
 
       {viewMode === 'catalog' && (
         <>
-          {loadingCatalog && <LoadingState label="Loading curated assessments and skill profile..." />}
+          {loadingCatalog && <PageSkeleton label="Loading curated assessments and skill profile..." />}
           {catalogError && (
             <ErrorState
               title="Unable to load assessments"

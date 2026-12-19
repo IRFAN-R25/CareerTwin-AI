@@ -14,7 +14,7 @@ import { AIModeBadge } from '@/components/ui/AIModeBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/StatusStates';
+import { EmptyState, ErrorState, PageSkeleton } from '@/components/ui/StatusStates';
 import { fetchCareerCatalog, fetchRecommendations } from '@/services/careerService';
 import { analyzeResumeFile, fetchResumeHistory } from '@/services/resumeService';
 import type {
@@ -134,17 +134,7 @@ export function ResumeAnalyzerPage() {
   };
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="Resume Analyzer"
-          description="Loading career keyword benchmarks and safe resume extraction..."
-          badgeText="Resume Intelligence"
-          badgeVariant="ai"
-        />
-        <LoadingState label="Initializing Resume Analyzer..." />
-      </div>
-    );
+    return <PageSkeleton label="Initializing Resume Analyzer..." />;
   }
 
   return (

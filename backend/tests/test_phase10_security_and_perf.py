@@ -48,7 +48,7 @@ def test_production_config_fails_closed_when_unsafe_and_boots_when_valid() -> No
 
     valid_prod = Settings(
         app_env="production",
-        app_version="0.10.0",
+        app_version="0.10.1",
         cors_origins="https://app.careertwin.example",
         supabase_url="https://demo.supabase.co",
         database_url="postgresql://user:pass@host:5432/db?sslmode=require",
@@ -60,7 +60,7 @@ def test_production_config_fails_closed_when_unsafe_and_boots_when_valid() -> No
     with TestClient(app) as client:
         res = client.get("/api/v1/version")
         assert res.status_code == 200
-        assert res.json()["version"] == "0.10.0"
+        assert res.json()["version"] == "0.10.1"
         assert res.headers["Permissions-Policy"] == "camera=(), microphone=(), geolocation=()"
 
 
@@ -150,7 +150,7 @@ def test_local_api_latency_and_concurrent_throughput(tmp_path: Path) -> None:
     """Measure real local p50/p95 latencies across core endpoints and concurrent safety."""
     settings = Settings(
         app_name="CareerTwin Perf Test",
-        app_version="0.10.0",
+        app_version="0.10.1",
         app_env="test",
         auth_mode="legacy_anonymous",
         database_path=str(tmp_path / "phase10_perf.db"),

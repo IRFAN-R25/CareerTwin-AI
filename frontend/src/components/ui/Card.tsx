@@ -8,7 +8,7 @@ interface CardProps {
 export function Card({ children, className = '' }: CardProps) {
   return (
     <div
-      className={`min-w-0 rounded-xl border border-slate-200 bg-white shadow-card transition-shadow duration-150 ${className}`}
+      className={`min-w-0 rounded-xl border border-slate-200/90 bg-white shadow-card transition-all duration-200 ${className}`}
     >
       {children}
     </div>

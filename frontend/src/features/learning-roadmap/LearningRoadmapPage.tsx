@@ -27,7 +27,7 @@ import { AIModeBadge } from '@/components/ui/AIModeBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { ErrorState, LoadingState } from '@/components/ui/StatusStates';
+import { ErrorState, PageSkeleton } from '@/components/ui/StatusStates';
 import { fetchCareerCatalog, fetchRecommendations } from '@/services/careerService';
 import {
   fetchCurrentRoadmap,
@@ -152,17 +152,7 @@ export function LearningRoadmapPage() {
   }, [gapAnalysis]);
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="Adaptive Learning Roadmap"
-          description="Loading your target career milestones, skill gaps, and progress..."
-          badgeText="Adaptive Roadmap"
-          badgeVariant="ai"
-        />
-        <LoadingState label="Synchronizing adaptive learning roadmap..." />
-      </div>
-    );
+    return <PageSkeleton label="Synchronizing adaptive learning roadmap..." />;
   }
 
   return (

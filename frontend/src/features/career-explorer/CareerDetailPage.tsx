@@ -23,7 +23,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { ErrorState, LoadingState, PhaseNotice } from '@/components/ui/StatusStates';
+import { ErrorState, PageSkeleton, PhaseNotice } from '@/components/ui/StatusStates';
 import { SkillGapPanel } from '@/features/career-explorer/SkillGapPanel';
 import {
   fetchCareerCatalog,
@@ -128,7 +128,7 @@ export function CareerDetailPage() {
   };
 
   if (loading) {
-    return <LoadingState label="Loading career blueprint and skill gap analysis..." />;
+    return <PageSkeleton label="Loading career blueprint and skill gap analysis..." />;
   }
 
   if (error || !detail) {

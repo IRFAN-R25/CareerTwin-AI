@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   Bell,
   Download,
-  Lock,
   RefreshCw,
+  Server,
   Shield,
   Trash2,
   User,
@@ -16,7 +16,7 @@ import { AIModeBadge } from '@/components/ui/AIModeBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { PhaseNotice } from '@/components/ui/StatusStates';
+import { ErrorState, LoadingState, PhaseNotice } from '@/components/ui/StatusStates';
 import { env } from '@/config/env';
 import {
   deleteAccount,
@@ -375,54 +375,8 @@ export function SettingsPage() {
           </Card>
         </div>
 
-        {/* Security Diagnostics & Account Deletion */}
+        {/* Career Preferences, Account Deletion & Dev-Only System Status */}
         <div className="space-y-6 lg:col-span-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-navy-900" aria-hidden="true" />
-                Environment &amp; Security Diagnostics
-              </CardTitle>
-              <CardDescription>Live verification of authentication and database adapters.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 text-xs">
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
-                <span className="text-slate-600">Configured API URL</span>
-                <code className="font-mono text-navy-900">{env.apiBaseUrl}</code>
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
-                <span className="text-slate-600">Backend Status</span>
-                <Badge
-                  variant={
-                    snapshot.state === 'connected'
-                      ? 'success'
-                      : snapshot.state === 'checking'
-                        ? 'warning'
-                        : 'error'
-                  }
-                >
-                  {snapshot.state}
-                </Badge>
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
-                <span className="text-slate-600">Auth Verification</span>
-                <Badge variant={env.supabaseConfigured ? 'success' : 'ai'}>
-                  {env.supabaseConfigured ? 'Supabase JWKS' : 'Local RSA-JWKS Sandbox'}
-                </Badge>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => {
-                  void refresh();
-                }}
-              >
-                Verify Backend Health
-              </Button>
-            </CardContent>
-          </Card>
-
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Career Preferences &amp; AI Provider</CardTitle>
@@ -469,6 +423,88 @@ export function SettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          {(import.meta.env.DEV || authMode !== 'supabase') && (
+            <Card className="border-slate-200/90 bg-slate-50/40">
+              <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Server className="h-4 w-4 text-royal-600" aria-hidden="true" />
+                    System Status (Development)
+                  </CardTitle>
+                  <CardDescription>
+                    API health, adapter states, and local environment diagnostics for verification.
+                  </CardDescription>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    void refresh();
+                  }}
+                >
+                  Re-check API
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3">
+                  <span className="text-slate-600">Configured API URL</span>
+                  <code className="font-mono text-navy-900">{env.apiBaseUrl}</code>
+                </div>
+                <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3">
+                  <span className="text-slate-600">Auth Adapter</span>
+                  <Badge variant={env.supabaseConfigured ? 'success' : 'ai'}>
+                    {env.supabaseConfigured ? 'Supabase JWKS' : 'Local RSA-JWKS Sandbox'}
+                  </Badge>
+                </div>
+                {snapshot.state === 'checking' && (
+                  <LoadingState label="Checking FastAPI backend connectivity..." />
+                )}
+                {snapshot.state === 'disconnected' && (
+                  <ErrorState
+                    title="Backend service unreachable"
+                    message={snapshot.errorMessage ?? 'Unable to connect to the FastAPI backend.'}
+                    onRetry={() => {
+                      void refresh();
+                    }}
+                  />
+                )}
+                {snapshot.state === 'connected' && snapshot.health && (
+                  <div className="space-y-2 pt-1">
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-navy-900">
+                          {snapshot.health.service}
+                        </span>
+                        <Badge variant="success">
+                          API v{snapshot.version?.version ?? '0.10.1'} ({snapshot.health.status})
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        Environment: {snapshot.health.environment}
+                      </p>
+                    </div>
+                    {snapshot.health.dependencies.map((dep) => (
+                      <div
+                        key={dep.name}
+                        className="rounded-lg border border-slate-200 bg-white p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <code className="truncate font-mono text-[11px] font-semibold text-navy-900">
+                            {dep.name}
+                          </code>
+                          <Badge variant={dep.status === 'connected' ? 'success' : 'neutral'}>
+                            {dep.status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-600">{dep.notes}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           <Card className="border-rose-200 bg-rose-50/30">
             <CardHeader>

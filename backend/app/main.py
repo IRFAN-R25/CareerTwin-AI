@@ -46,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
         description=(
-            "CareerTwin AI backend service (v0.10.0). "
+            "CareerTwin AI backend service (v0.10.1). "
             "Adaptive Career Intelligence Engine: Assess -> Recommend -> Learn -> Improve -> Adapt."
         ),
         docs_url=None if is_prod else "/docs",

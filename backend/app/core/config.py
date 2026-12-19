@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default="CareerTwin AI API", min_length=1, max_length=100)
-    app_version: str = Field(default="0.10.0", pattern=r"^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$")
+    app_version: str = Field(default="0.10.1", pattern=r"^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$")
     app_env: Literal["development", "staging", "production", "test"] = "development"
     debug: bool = False
 

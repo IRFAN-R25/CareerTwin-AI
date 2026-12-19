@@ -24,7 +24,7 @@ import { AIModeBadge } from '@/components/ui/AIModeBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { EmptyState, ErrorState, LoadingState, PhaseNotice } from '@/components/ui/StatusStates';
+import { EmptyState, ErrorState, PageSkeleton, PhaseNotice } from '@/components/ui/StatusStates';
 import {
   compareCareers,
   fetchRecommendations,
@@ -245,7 +245,7 @@ export function CareerExplorerPage() {
         }
       />
 
-      {loading && <LoadingState label="Computing personalized career alignment..." />}
+      {loading && <PageSkeleton label="Computing personalized career alignment..." />}
       {error && (
         <ErrorState
           title="Career Explorer Notice"

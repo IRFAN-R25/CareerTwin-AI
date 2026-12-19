@@ -18,6 +18,7 @@ import { LearningRoadmapPage } from '@/features/learning-roadmap/LearningRoadmap
 import { MockInterviewPage } from '@/features/mock-interview/MockInterviewPage';
 import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
 import { ResumeAnalyzerPage } from '@/features/resume-analyzer/ResumeAnalyzerPage';
+import { SettingsPage } from '@/features/settings/SettingsPage';
 import { SkillAssessmentPage } from '@/features/skill-assessment/SkillAssessmentPage';
 
 function getRequestUrl(input: RequestInfo | URL): string {
@@ -1126,7 +1127,7 @@ describe('CareerTwin AI Phase 1-3 Frontend', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'AI Engineer' })).not.toBeInTheDocument();
   });
 
-  it('displays live backend connection and Top Recommended Career on authenticated Dashboard route', async () => {
+  it('displays student career workspace and Top Recommended Career without developer status clutter', async () => {
     window.localStorage.setItem(
       'careertwin_isolated_auth_session',
       JSON.stringify({
@@ -1163,12 +1164,93 @@ describe('CareerTwin AI Phase 1-3 Frontend', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/API v0\.3\.0 Connected/i)).toBeInTheDocument();
-    });
-    await waitFor(() => {
       expect(screen.getByText('AI Engineer')).toBeInTheDocument();
     });
     expect(screen.getByText(/welcome back, aarav test/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Live Backend Connection Status/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/AI Career Mentor Quick Access/i)).toBeInTheDocument();
+  });
+
+  it('displays assessment discovery prompt on Dashboard when no assessment evidence exists', async () => {
+    mockBackendApiFetch();
+    const origFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = getRequestUrl(input);
+      if (url.endsWith('/api/v1/skills/profile')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              client_id: 'test-client',
+              assessments_completed: 0,
+              categories_assessed: 0,
+              total_categories: 8,
+              overall_mastery_score: null,
+              strongest_categories: [],
+              focus_categories: [],
+              skills: [],
+              evaluation_method: 'Rule-based deterministic aggregation',
+              disclaimer: 'Diagnostic only.',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.endsWith('/api/v1/recommendations')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              client_id: 'test-client',
+              snapshot_id: 'snap-0',
+              generated_at: '2026-12-18T00:00:00Z',
+              trigger_source: 'profile_only',
+              profile_configured: true,
+              assessments_completed: 0,
+              explanation_engine: 'rule_based_deterministic',
+              ai_provider_active: false,
+              ai_provider_label: 'Rule-based analysis',
+              recommendations: MOCK_RECOMMENDATIONS,
+              disclaimer: 'Alignment scores are educational guidance only.',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return origFetch(input, init);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Complete your assessment to discover your recommended career'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('renders development System Status inside SettingsPage', async () => {
+    mockBackendApiFetch();
+    render(
+      <BackendStatusProvider>
+        <AuthProvider>
+          <MemoryRouter>
+            <SettingsPage />
+          </MemoryRouter>
+        </AuthProvider>
+      </BackendStatusProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/System Status \(Development\)/i)).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/API v0\.3\.0/i)).toBeInTheDocument();
+    });
   });
 
   it('redirects unauthenticated users from protected routes to SignInPage', async () => {

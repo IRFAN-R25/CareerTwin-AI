@@ -9,12 +9,13 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AIModeBadge } from '@/components/ui/AIModeBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/StatusStates';
+import { EmptyState, ErrorState, LoadingState, PageSkeleton } from '@/components/ui/StatusStates';
 import {
   deleteMentorConversation,
   fetchAIStatus,
@@ -73,12 +74,13 @@ function SafeMentorMessageContent({ content }: { content: string }) {
 }
 
 export function CareerMentorPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [aiStatus, setAiStatus] = useState<AIStatusResponse | null>(null);
   const [conversations, setConversations] = useState<MentorConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MentorMessageView[]>([]);
   const [followUps, setFollowUps] = useState<string[]>([]);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => searchParams.get('prompt') ?? '');
   const [loading, setLoading] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
   const [streaming, setStreaming] = useState(false);
@@ -114,6 +116,16 @@ export function CareerMentorPage() {
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    const prefill = searchParams.get('prompt');
+    if (prefill) {
+      setDraft(prefill);
+      setActiveConversationId(null);
+      setMessages([]);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -241,17 +253,7 @@ export function CareerMentorPage() {
   };
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="AI Career Mentor"
-          description="Loading personalized student context, conversation history, and AI status..."
-          badgeText="AI Career Mentor"
-          badgeVariant="ai"
-        />
-        <LoadingState label="Initializing Career Mentor..." />
-      </div>
-    );
+    return <PageSkeleton label="Initializing AI Career Mentor workspace..." />;
   }
 
   return (
@@ -451,13 +453,24 @@ export function CareerMentorPage() {
 
                 {streaming && (
                   <div className="mr-2 rounded-xl border border-ai-200 bg-ai-50/40 p-3.5 text-sm text-navy-900 sm:mr-10">
-                    <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-ai-700">
+                    <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold text-ai-700">
                       <Sparkles className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
                       <span>Generating grounded guidance...</span>
                     </div>
-                    <p className="whitespace-pre-wrap text-xs leading-relaxed sm:text-sm">
-                      {streamDraftText || 'Consulting your verified student profile...'}
-                    </p>
+                    {streamDraftText ? (
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed sm:text-sm">
+                        {streamDraftText}
+                      </p>
+                    ) : (
+                      <div className="flex items-center gap-1.5 py-1 text-xs text-slate-600">
+                        <span className="inline-flex gap-1" aria-hidden="true">
+                          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ai-600 [animation-delay:0ms]" />
+                          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ai-600 [animation-delay:150ms]" />
+                          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ai-600 [animation-delay:300ms]" />
+                        </span>
+                        <span>Consulting your verified student profile...</span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

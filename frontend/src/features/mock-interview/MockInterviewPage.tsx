@@ -13,7 +13,7 @@ import { AIModeBadge } from '@/components/ui/AIModeBadge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { ErrorState, LoadingState } from '@/components/ui/StatusStates';
+import { ErrorState, PageSkeleton } from '@/components/ui/StatusStates';
 import {
   Bar,
   BarChart,
@@ -135,17 +135,7 @@ export function MockInterviewPage() {
   };
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="Intelligent Mock Interview"
-          description="Loading curated technical and HR interview sessions across all 15 careers..."
-          badgeText="Interview Studio"
-          badgeVariant="ai"
-        />
-        <LoadingState label="Loading mock interview studio..." />
-      </div>
-    );
+    return <PageSkeleton label="Loading mock interview studio..." />;
   }
 
   return (

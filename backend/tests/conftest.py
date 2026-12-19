@@ -27,7 +27,7 @@ def test_settings(tmp_path: Path) -> Settings:
     db_file = tmp_path / "test_careertwin.db"
     return Settings(
         app_name="CareerTwin AI Test API",
-        app_version="0.10.0",
+        app_version="0.10.1",
         app_env="test",
         auth_mode="legacy_anonymous",
         cors_origins="http://localhost:5173,http://127.0.0.1:5173",

@@ -1,6 +1,6 @@
 [project]
 name = "careertwin-ai-backend"
-version = "0.10.0"
+version = "0.10.1"
 description = "CareerTwin AI Backend API (Phase 10 Security & Deployment Prep)"
 requires-python = ">=3.11"
 dependencies = [
