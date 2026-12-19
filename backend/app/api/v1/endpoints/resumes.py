@@ -102,7 +102,7 @@ async def analyze_resume(
     summary="List Resume Analysis History",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_resume_history(
+def list_resume_history(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[ResumeService, Depends(get_resume_service)],
 ) -> ResumeHistoryResponse:

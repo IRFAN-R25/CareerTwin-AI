@@ -12,6 +12,7 @@ import threading
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -46,13 +47,23 @@ from app.services.adaptive_engine import RecordedAnswerRecord
 _PG_POOL_LOCK = threading.Lock()
 _PG_CONNECTION_POOLS: dict[str, queue.LifoQueue[Any]] = {}
 _REAL_PSYCOPG_CONNECT = psycopg.connect
+_SHARED_PG_TX: ContextVar[tuple[str, str, Any] | None] = ContextVar(
+    "_careertwin_shared_pg_tx", default=None
+)
+
+
+def _coerce_iso_ts(raw: Any) -> str:
+    """Normalize Postgres TIMESTAMPTZ values to ISO-8601 strings."""
+    if isinstance(raw, datetime):
+        return raw.isoformat()
+    return str(raw)
 
 
 def _get_pool(database_url: str) -> queue.LifoQueue[Any]:
     with _PG_POOL_LOCK:
         pool = _PG_CONNECTION_POOLS.get(database_url)
         if pool is None:
-            pool = queue.LifoQueue(maxsize=6)
+            pool = queue.LifoQueue(maxsize=16)
             _PG_CONNECTION_POOLS[database_url] = pool
         return pool
 
@@ -89,6 +100,17 @@ class _BasePostgresRLSAware:
     @contextmanager
     def _user_tx(self, user_id: str | None = None) -> Iterator[psycopg.Connection[Any]]:
         effective_uid = user_id or self._default_user_id
+
+        shared = _SHARED_PG_TX.get()
+        if (
+            shared is not None
+            and self._enforce_rls_claims
+            and effective_uid
+            and shared[0] == self.database_url
+            and shared[1] == effective_uid
+        ):
+            yield shared[2]
+            return
 
         # Preserve compatibility with test suites that monkeypatch psycopg.connect cleanly
         if psycopg.connect is not _REAL_PSYCOPG_CONNECT:
@@ -244,8 +266,8 @@ class PostgresAssessmentRepository(_BasePostgresRLSAware):
                 total_questions=int(row["total_questions"]),
                 delivered_question_ids=list(row["delivered_question_ids_json"]),
                 difficulty_history=list(row["difficulty_history_json"]),
-                started_at=str(row["started_at"]),
-                completed_at=str(row["completed_at"]) if row["completed_at"] else None,
+                started_at=_coerce_iso_ts(row["started_at"]),
+                completed_at=_coerce_iso_ts(row["completed_at"]) if row["completed_at"] else None,
             )
 
     def update_session_progress(
@@ -395,7 +417,7 @@ class PostgresAssessmentRepository(_BasePostgresRLSAware):
                 demonstrated_level=str(row["demonstrated_level"]),
                 evidence_sufficiency=str(row["evidence_sufficiency"]),
                 summary=dict(row["summary_json"]),
-                created_at=str(row["created_at"]),
+                created_at=_coerce_iso_ts(row["created_at"]),
             )
 
     def list_client_results(self, client_id: str) -> list[CompletedResultSummary]:
@@ -418,7 +440,7 @@ class PostgresAssessmentRepository(_BasePostgresRLSAware):
                     demonstrated_level=str(row["demonstrated_level"]),
                     evidence_sufficiency=str(row["evidence_sufficiency"]),
                     summary=dict(row["summary_json"]),
-                    created_at=str(row["created_at"]),
+                    created_at=_coerce_iso_ts(row["created_at"]),
                 )
                 for row in rows
             ]
@@ -489,7 +511,7 @@ class PostgresCareerRepository(_BasePostgresRLSAware):
             return CareerProfileRecord(
                 client_id=str(row["user_id"]),
                 profile=dict(row["profile_json"]),
-                updated_at=str(row["updated_at"]),
+                updated_at=_coerce_iso_ts(row["updated_at"]),
             )
 
     def save_recommendation_snapshot(self, snapshot: RecommendationSnapshotRecord) -> None:
@@ -535,7 +557,7 @@ class PostgresCareerRepository(_BasePostgresRLSAware):
                 top_score=float(row["top_score"]),
                 explanation_engine=str(row["explanation_engine"]),
                 payload=dict(row["payload_json"]),
-                created_at=str(row["created_at"]),
+                created_at=_coerce_iso_ts(row["created_at"]),
             )
 
     def list_recommendation_history(
@@ -560,7 +582,7 @@ class PostgresCareerRepository(_BasePostgresRLSAware):
                     top_score=float(row["top_score"]),
                     explanation_engine=str(row["explanation_engine"]),
                     payload=dict(row["payload_json"]),
-                    created_at=str(row["created_at"]),
+                    created_at=_coerce_iso_ts(row["created_at"]),
                 )
                 for row in rows
             ]
@@ -604,7 +626,7 @@ class PostgresCareerRepository(_BasePostgresRLSAware):
                     client_id=str(row["user_id"]),
                     career_id=str(row["career_id"]),
                     notes=str(row["notes"]),
-                    saved_at=str(row["saved_at"]),
+                    saved_at=_coerce_iso_ts(row["saved_at"]),
                 )
                 for row in rows
             ]
@@ -704,7 +726,7 @@ class PostgresSkillGapRepository(_BasePostgresRLSAware):
             verified_gaps_count=int(row["verified_gaps_count"]),
             explanation_engine=str(row["explanation_engine"]),
             payload=dict(row["payload_json"]),
-            created_at=str(row["created_at"]),
+            created_at=_coerce_iso_ts(row["created_at"]),
         )
 
 
@@ -728,7 +750,7 @@ class PostgresRoadmapRepository(_BasePostgresRLSAware):
                 career_id=str(row["career_id"]),
                 version_number=int(row["version_number"]),
                 payload=dict(row["payload_json"]),
-                updated_at=str(row["updated_at"]),
+                updated_at=_coerce_iso_ts(row["updated_at"]),
             )
 
     def save_active_roadmap(self, record: PersistedRoadmapRecord) -> None:
@@ -771,7 +793,9 @@ class PostgresRoadmapRepository(_BasePostgresRLSAware):
             for r in rows:
                 out[str(r["task_id"])] = {
                     "completed": bool(r["completed"]),
-                    "completed_at": str(r["completed_at"]) if r["completed_at"] else None,
+                    "completed_at": (
+                        _coerce_iso_ts(r["completed_at"]) if r["completed_at"] else None
+                    ),
                     "task_snapshot": dict(r["task_snapshot_json"]),
                 }
             return out
@@ -849,7 +873,7 @@ class PostgresRoadmapRepository(_BasePostgresRLSAware):
                     trigger_source=str(r["trigger_source"]),
                     change_summary=str(r["change_summary"]),
                     reasons=list(r["reasons_json"]),
-                    created_at=str(r["created_at"]),
+                    created_at=_coerce_iso_ts(r["created_at"]),
                 )
                 for r in rows
             ]
@@ -906,8 +930,8 @@ class PostgresInterviewRepository(_BasePostgresRLSAware):
                 mode=str(row["mode"]),
                 status=str(row["status"]),
                 payload=dict(row["payload_json"]),
-                created_at=str(row["created_at"]),
-                completed_at=str(row["completed_at"]) if row["completed_at"] else None,
+                created_at=_coerce_iso_ts(row["created_at"]),
+                completed_at=_coerce_iso_ts(row["completed_at"]) if row["completed_at"] else None,
             )
 
     def list_history(self, client_id: str, limit: int = 20) -> list[InterviewSessionRecord]:
@@ -929,8 +953,10 @@ class PostgresInterviewRepository(_BasePostgresRLSAware):
                     mode=str(r["mode"]),
                     status=str(r["status"]),
                     payload=dict(r["payload_json"]),
-                    created_at=str(r["created_at"]),
-                    completed_at=str(r["completed_at"]) if r["completed_at"] else None,
+                    created_at=_coerce_iso_ts(r["created_at"]),
+                    completed_at=(
+                        _coerce_iso_ts(r["completed_at"]) if r["completed_at"] else None
+                    ),
                 )
                 for r in rows
             ]
@@ -980,7 +1006,7 @@ class PostgresResumeRepository(_BasePostgresRLSAware):
                     career_title=str(r["career_title"]),
                     source_type=str(r["source_type"]),
                     payload=dict(r["payload_json"]),
-                    created_at=str(r["created_at"]),
+                    created_at=_coerce_iso_ts(r["created_at"]),
                 )
                 for r in rows
             ]
@@ -1053,7 +1079,7 @@ class PostgresAIRepository(_BasePostgresRLSAware):
         for r in rows:
             feat = str(r["feature"])
             by_feature[feat] = by_feature.get(feat, 0) + 1
-            if str(r["created_at"]).startswith(utc_day_prefix) and r["status"] in (
+            if _coerce_iso_ts(r["created_at"]).startswith(utc_day_prefix) and r["status"] in (
                 "success",
                 "simulated",
             ):
@@ -1108,8 +1134,8 @@ class PostgresAIRepository(_BasePostgresRLSAware):
                 conversation_id=str(row["conversation_id"]),
                 user_id=str(row["user_id"]),
                 title=str(row["title"]),
-                created_at=str(row["created_at"]),
-                updated_at=str(row["updated_at"]),
+                created_at=_coerce_iso_ts(row["created_at"]),
+                updated_at=_coerce_iso_ts(row["updated_at"]),
             )
 
     def list_conversations(self, user_id: str, limit: int = 20) -> list[MentorConversationRecord]:
@@ -1127,8 +1153,8 @@ class PostgresAIRepository(_BasePostgresRLSAware):
                     conversation_id=str(r["conversation_id"]),
                     user_id=str(r["user_id"]),
                     title=str(r["title"]),
-                    created_at=str(r["created_at"]),
-                    updated_at=str(r["updated_at"]),
+                    created_at=_coerce_iso_ts(r["created_at"]),
+                    updated_at=_coerce_iso_ts(r["updated_at"]),
                 )
                 for r in rows
             ]
@@ -1197,7 +1223,7 @@ class PostgresAIRepository(_BasePostgresRLSAware):
                     cited_evidence_ids=list(r["cited_evidence_json"]),
                     limitations=str(r["limitations"]),
                     fallback_used=bool(r["fallback_used"]),
-                    created_at=str(r["created_at"]),
+                    created_at=_coerce_iso_ts(r["created_at"]),
                 )
                 for r in rows
             ]
@@ -1210,11 +1236,19 @@ def _coerce_json_field(raw: Any) -> Any:
     return json.loads(str(raw))
 
 
-def _coerce_iso_ts(raw: Any) -> str:
-    """Normalize Postgres TIMESTAMPTZ values to ISO-8601 strings."""
-    if isinstance(raw, datetime):
-        return raw.isoformat()
-    return str(raw)
+@contextmanager
+def postgres_user_tx_scope(database_url: str, user_id: str) -> Iterator[None]:
+    """Share one pooled RLS-scoped transaction across multi-repository reads."""
+    if not database_url or not user_id or _SHARED_PG_TX.get() is not None:
+        yield
+        return
+    base = _BasePostgresRLSAware(database_url, default_user_id=user_id, enforce_rls_claims=True)
+    with base._user_tx(user_id) as conn:
+        token = _SHARED_PG_TX.set((database_url, user_id, conn))
+        try:
+            yield
+        finally:
+            _SHARED_PG_TX.reset(token)
 
 
 class PostgresAuthAndAccountRepository(_BasePostgresRLSAware):

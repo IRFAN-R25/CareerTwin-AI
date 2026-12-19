@@ -122,7 +122,7 @@ async def health_check(
     summary="API Version Metadata",
     description="Returns semantic version and runtime metadata.",
 )
-async def get_version(
+def get_version(
     settings: Annotated[Settings, Depends(get_settings)],
     ai_provider: Annotated[AIProviderPort, Depends(get_ai_provider)],
 ) -> VersionResponse:

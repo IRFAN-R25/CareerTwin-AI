@@ -113,7 +113,9 @@ export function CareerMentorPage() {
       if (err instanceof Error && err.name === 'AbortError') return;
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load Career Mentor.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -289,7 +291,8 @@ export function CareerMentorPage() {
             <div className="shrink-0">
               <AIModeBadge mode={aiStatus.mode} label={aiStatus.mode_label} />
               <p className="mt-1 text-right text-[11px] tabular-nums text-slate-500">
-                Daily AI usage: {String(aiStatus.requests_today)} / {String(aiStatus.daily_limit)}
+                Model: <code className="font-mono">{aiStatus.model}</code> • Daily AI usage:{' '}
+                {String(aiStatus.requests_today)} / {String(aiStatus.daily_limit)}
               </p>
             </div>
           )}

@@ -72,7 +72,7 @@ def get_career_service(
     summary="Get Student Career Profile",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_student_profile(
+def get_student_profile(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
 ) -> StudentCareerProfileResponse:
@@ -101,7 +101,7 @@ async def upsert_student_profile(
     summary="List Curated Career Catalog",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_careers(
+def list_careers(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
     domain: Annotated[str | None, Query(max_length=60)] = None,
@@ -117,7 +117,7 @@ async def list_careers(
     summary="List Saved Career Preferences",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_saved_careers(
+def list_saved_careers(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
 ) -> SavedCareersResponse:
@@ -132,7 +132,7 @@ async def list_saved_careers(
     summary="Save Preferred Career",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def save_career(
+def save_career(
     payload: SaveCareerRequest,
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
@@ -151,7 +151,7 @@ async def save_career(
     summary="Remove Saved Career Preference",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def delete_saved_career(
+def delete_saved_career(
     career_id: Annotated[str, Path(pattern=CAREER_ID_PATTERN)],
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
@@ -166,7 +166,7 @@ async def delete_saved_career(
     summary="Compare 2 to 3 Careers Side-by-Side",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def compare_careers(
+def compare_careers(
     payload: CareerCompareRequest,
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
@@ -181,7 +181,7 @@ async def compare_careers(
     summary="Get Individual Career Details",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_career_detail(
+def get_career_detail(
     career_id: Annotated[str, Path(pattern=CAREER_ID_PATTERN)],
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
@@ -227,7 +227,7 @@ async def refresh_recommendations(
     summary="List Recommendation Snapshot History",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_recommendation_history(
+def get_recommendation_history(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[CareerService, Depends(get_career_service)],
 ) -> RecommendationHistoryResponse:

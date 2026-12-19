@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Request, status
 
+from app.api.v1.dependencies_ai import get_ai_orchestrator
 from app.core.auth import (
     AuthenticatedUser,
     require_authenticated_user,
@@ -35,7 +36,7 @@ from app.schemas.assessments import (
     SubmitAnswerRequest,
     SubmitAnswerResponse,
 )
-from app.services.ai_provider import build_ai_provider
+from app.services.ai_provider import AIOrchestrator, build_ai_provider
 from app.services.assessment_service import AssessmentService
 from app.services.career_service import CareerService
 from app.services.roadmap_service import RoadmapService
@@ -98,7 +99,7 @@ def require_client_id(
     summary="List Available Skill Assessments",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_assessments(
+def list_assessments(
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
 ) -> AssessmentCatalogResponse:
     """Return available assessment categories, counts, and instructions."""
@@ -112,7 +113,7 @@ async def list_assessments(
     summary="Start an Adaptive Assessment Session",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def start_assessment_session(
+def start_assessment_session(
     payload: StartAssessmentRequest,
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
@@ -127,7 +128,7 @@ async def start_assessment_session(
     summary="Get Current or Next Adaptive Question",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_next_question(
+def get_next_question(
     session_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN)],
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
@@ -147,7 +148,7 @@ async def get_next_question(
     summary="Submit Answer or Skip Question",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def submit_answer(
+def submit_answer(
     session_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN)],
     payload: SubmitAnswerRequest,
     client_id: Annotated[str, Depends(require_client_id)],
@@ -175,6 +176,7 @@ async def complete_assessment(
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
     repo: Annotated[AssessmentRepositoryPort, Depends(get_assessment_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
+    orchestrator: Annotated[AIOrchestrator, Depends(get_ai_orchestrator)],
     x_session_token: Annotated[str | None, Header(alias="X-Session-Token")] = None,
 ) -> AssessmentResultResponse:
     """Complete the assessment (including early/incomplete) and recalculate recommendations."""
@@ -193,6 +195,7 @@ async def complete_assessment(
         career_repo=career_repo,
         assessment_repo=repo,
         ai_provider=ai_provider,
+        orchestrator=orchestrator,
     )
     recs = await career_service.refresh_recommendations(
         client_id=client_id,
@@ -209,6 +212,7 @@ async def complete_assessment(
             career_repo=career_repo,
             assessment_repo=repo,
             ai_provider=ai_provider,
+            orchestrator=orchestrator,
         )
         await gap_service.recalculate_skill_gap(
             client_id=client_id,
@@ -225,6 +229,7 @@ async def complete_assessment(
         career_repo=career_repo,
         assessment_repo=repo,
         ai_provider=ai_provider,
+        orchestrator=orchestrator,
     )
     await roadmap_service.adapt_existing_roadmap_if_present(
         client_id=client_id,
@@ -239,7 +244,7 @@ async def complete_assessment(
     summary="Retrieve Completed Assessment Results",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_assessment_results(
+def get_assessment_results(
     session_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN)],
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
@@ -259,7 +264,7 @@ async def get_assessment_results(
     summary="Retrieve Client Assessment History",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_assessment_history(
+def get_assessment_history(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
 ) -> AssessmentHistoryResponse:
@@ -273,7 +278,7 @@ async def get_assessment_history(
     summary="Retrieve Structured Student Skill Profile",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_skill_profile(
+def get_skill_profile(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[AssessmentService, Depends(get_assessment_service)],
 ) -> StudentSkillProfileResponse:

@@ -1,5 +1,6 @@
 """Business service computing genuine account-scoped Student Analytics without fabricated data."""
 
+from contextlib import nullcontext
 from typing import Any
 
 from app.data.career_catalog import CAREERS_BY_ID
@@ -7,6 +8,7 @@ from app.repositories.ai_repository import AIRepositoryPort
 from app.repositories.assessment_repository import AssessmentRepositoryPort
 from app.repositories.career_repository import CareerRepositoryPort
 from app.repositories.interview_repository import InterviewRepositoryPort
+from app.repositories.postgres_repositories import postgres_user_tx_scope
 from app.repositories.resume_repository import ResumeRepositoryPort
 from app.repositories.roadmap_repository import RoadmapRepositoryPort
 from app.repositories.skill_gap_repository import SkillGapRepositoryPort
@@ -58,6 +60,12 @@ class AnalyticsService:
 
     def get_overview(self, *, user_id: str) -> StudentAnalyticsOverviewResponse:
         """Compute account-scoped analytics exclusively from persisted student artifacts."""
+        pg_url = str(getattr(self._career_repo, "database_url", "") or "")
+        tx_scope = postgres_user_tx_scope(pg_url, user_id) if pg_url else nullcontext()
+        with tx_scope:
+            return self._compute_overview(user_id=user_id)
+
+    def _compute_overview(self, *, user_id: str) -> StudentAnalyticsOverviewResponse:
         profile_rec = self._career_repo.get_career_profile(user_id)
         profile_data = profile_rec.profile if profile_rec else {}
         saved_careers = self._career_repo.list_saved_careers(user_id)

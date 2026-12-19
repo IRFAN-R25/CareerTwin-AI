@@ -211,7 +211,7 @@ export function OnboardingPage() {
       const saved = await saveCareerProfile(form);
       setVerifiedSkills(saved.assessment_verified_skills);
       setSavedNotice(
-        'Career profile saved locally to SQLite and hybrid career recommendations were recalculated.',
+        'Career profile saved and hybrid career recommendations were recalculated.',
       );
     } catch (error) {
       setStepError(error instanceof Error ? error.message : 'Unable to save profile.');
@@ -577,7 +577,7 @@ export function OnboardingPage() {
 
               {step === 3 && (
                 <div className="space-y-4">
-                  <PhaseNotice message="Saving persists your profile to local SQLite and updates personalized career recommendations automatically." />
+                  <PhaseNotice message="Saving persists your career profile and updates personalized career recommendations automatically." />
 
                   <dl className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
                     <div>

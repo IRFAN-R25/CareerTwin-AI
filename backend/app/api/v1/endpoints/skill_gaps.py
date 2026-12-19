@@ -71,7 +71,7 @@ def get_skill_gap_service(
     summary="List Skill Gap Analysis History",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_skill_gap_history(
+def list_skill_gap_history(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[SkillGapService, Depends(get_skill_gap_service)],
     career_id: Annotated[str | None, Query(pattern=CAREER_ID_PATTERN)] = None,
@@ -120,7 +120,7 @@ async def refresh_skill_gap_analysis(
     summary="Get Career Skill Requirements & Prerequisites",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_career_skill_requirements(
+def get_career_skill_requirements(
     career_id: Annotated[str, Path(pattern=CAREER_ID_PATTERN)],
     service: Annotated[SkillGapService, Depends(get_skill_gap_service)],
 ) -> CareerRequirementsResponse:

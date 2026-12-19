@@ -1,11 +1,13 @@
 """Unified authorized Student Career Intelligence Profile & PII-minimized context builder."""
 
+from contextlib import nullcontext
 from typing import Any
 
 from app.data.career_catalog import CAREERS_BY_ID
 from app.repositories.assessment_repository import AssessmentRepositoryPort
 from app.repositories.career_repository import CareerRepositoryPort
 from app.repositories.interview_repository import InterviewRepositoryPort
+from app.repositories.postgres_repositories import postgres_user_tx_scope
 from app.repositories.resume_repository import ResumeRepositoryPort
 from app.repositories.roadmap_repository import RoadmapRepositoryPort
 from app.repositories.skill_gap_repository import SkillGapRepositoryPort
@@ -24,14 +26,17 @@ def build_student_intelligence_profile(
 ) -> dict[str, Any]:
     """Assemble strictly authorized, evidence-separated intelligence profile for one user."""
     evidence_catalog: dict[str, str] = {}
+    pg_url = str(getattr(career_repo, "database_url", "") or "")
+    tx_scope = postgres_user_tx_scope(pg_url, user_id) if pg_url else nullcontext()
 
-    career_profile_rec = career_repo.get_career_profile(user_id)
-    profile_data = career_profile_rec.profile if career_profile_rec else {}
-    saved_careers = career_repo.list_saved_careers(user_id)
-    latest_rec = career_repo.get_latest_snapshot(user_id)
+    with tx_scope:
+        career_profile_rec = career_repo.get_career_profile(user_id)
+        profile_data = career_profile_rec.profile if career_profile_rec else {}
+        saved_careers = career_repo.list_saved_careers(user_id)
+        latest_rec = career_repo.get_latest_snapshot(user_id)
 
-    skill_profile = assessment_repo.get_skill_profile(user_id)
-    assessment_results = assessment_repo.list_client_results(user_id)
+        skill_profile = assessment_repo.get_skill_profile(user_id)
+        assessment_results = assessment_repo.list_client_results(user_id)
     if skill_profile is None:
         skill_profile = aggregate_skill_profile(
             client_id=user_id,
@@ -62,63 +67,65 @@ def build_student_intelligence_profile(
         else:
             unassessed_categories.append(label)
 
-    # Top or active career context
-    active_roadmap = roadmap_repo.get_active_roadmap(user_id)
-    roadmap_history = roadmap_repo.list_history(user_id, limit=5)
-    top_career_id: str | None = None
-    top_career_title: str | None = None
+        # Top or active career context
+        active_roadmap = roadmap_repo.get_active_roadmap(user_id)
+        roadmap_history = roadmap_repo.list_history(user_id, limit=5)
+        top_career_id: str | None = None
+        top_career_title: str | None = None
 
-    if active_roadmap:
-        top_career_id = active_roadmap.career_id
-        top_career_title = str(active_roadmap.payload.get("career_title", ""))
-        evidence_catalog[f"evidence:roadmap:v{active_roadmap.version_number}"] = (
-            f"Roadmap v{active_roadmap.version_number} for {top_career_title}: "
-            f"{active_roadmap.payload.get('completed_tasks', 0)}/"
-            f"{active_roadmap.payload.get('total_tasks', 0)} tasks completed"
-        )
-    elif saved_careers:
-        top_career_id = saved_careers[0].career_id
-        top_career_title = (
-            CAREERS_BY_ID[top_career_id].title
-            if top_career_id in CAREERS_BY_ID
-            else top_career_id
-        )
-    elif latest_rec:
-        top_career_id = latest_rec.top_career_id
-        top_career_title = latest_rec.top_career_title
+        if active_roadmap:
+            top_career_id = active_roadmap.career_id
+            top_career_title = str(active_roadmap.payload.get("career_title", ""))
+            evidence_catalog[f"evidence:roadmap:v{active_roadmap.version_number}"] = (
+                f"Roadmap v{active_roadmap.version_number} for {top_career_title}: "
+                f"{active_roadmap.payload.get('completed_tasks', 0)}/"
+                f"{active_roadmap.payload.get('total_tasks', 0)} tasks completed"
+            )
+        elif saved_careers:
+            top_career_id = saved_careers[0].career_id
+            top_career_title = (
+                CAREERS_BY_ID[top_career_id].title
+                if top_career_id in CAREERS_BY_ID
+                else top_career_id
+            )
+        elif latest_rec:
+            top_career_id = latest_rec.top_career_id
+            top_career_title = latest_rec.top_career_title
 
-    if latest_rec:
-        evidence_catalog[f"evidence:rec:{latest_rec.top_career_id}"] = (
-            f"Top recommendation: {latest_rec.top_career_title} ({latest_rec.top_score}% alignment)"
-        )
+        if latest_rec:
+            evidence_catalog[f"evidence:rec:{latest_rec.top_career_id}"] = (
+                f"Top recommendation: {latest_rec.top_career_title} "
+                f"({latest_rec.top_score}% alignment)"
+            )
 
-    gap_snapshot = (
-        skill_gap_repo.get_latest_snapshot(user_id, top_career_id)
-        if top_career_id
-        else skill_gap_repo.get_latest_any_career_snapshot(user_id)
-    )
-    top_gap_skill: str | None = None
-    if gap_snapshot:
-        priorities = gap_snapshot.payload.get("learning_priorities", [])
-        if priorities:
-            top_gap_skill = str(priorities[0].get("skill"))
-        evidence_catalog[f"evidence:gap:{gap_snapshot.career_id}"] = (
-            f"Skill gap snapshot for {gap_snapshot.career_title}: "
-            f"{gap_snapshot.career_preparation_progress}% ready, "
-            f"{gap_snapshot.assessment_evidence_coverage}% evidence coverage"
+        gap_snapshot = (
+            skill_gap_repo.get_latest_snapshot(user_id, top_career_id)
+            if top_career_id
+            else skill_gap_repo.get_latest_any_career_snapshot(user_id)
         )
+        top_gap_skill: str | None = None
+        if gap_snapshot:
+            priorities = gap_snapshot.payload.get("learning_priorities", [])
+            if priorities:
+                top_gap_skill = str(priorities[0].get("skill"))
+            evidence_catalog[f"evidence:gap:{gap_snapshot.career_id}"] = (
+                f"Skill gap snapshot for {gap_snapshot.career_title}: "
+                f"{gap_snapshot.career_preparation_progress}% ready, "
+                f"{gap_snapshot.assessment_evidence_coverage}% evidence coverage"
+            )
 
-    next_roadmap_task: str | None = None
-    if active_roadmap:
-        for week in active_roadmap.payload.get("weeks", []):
-            for task in week.get("tasks", []):
-                if not task.get("completed"):
-                    next_roadmap_task = str(task.get("title"))
+        next_roadmap_task: str | None = None
+        if active_roadmap:
+            for week in active_roadmap.payload.get("weeks", []):
+                for task in week.get("tasks", []):
+                    if not task.get("completed"):
+                        next_roadmap_task = str(task.get("title"))
+                        break
+                if next_roadmap_task:
                     break
-            if next_roadmap_task:
-                break
 
-    interview_hist = interview_repo.list_history(user_id, limit=5)
+        interview_hist = interview_repo.list_history(user_id, limit=5)
+        resume_hist = resume_repo.list_history(user_id, limit=5)
     latest_interview_score: float | None = None
     interview_missing_concepts: list[str] = []
     if interview_hist:
@@ -135,7 +142,6 @@ def build_student_intelligence_profile(
             f"Latest {latest_iv.mode} interview ({latest_iv.career_title}): {score_label} rubric"
         )
 
-    resume_hist = resume_repo.list_history(user_id, limit=5)
     latest_resume_cov: float | None = None
     if resume_hist:
         latest_res = resume_hist[0]

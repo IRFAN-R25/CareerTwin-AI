@@ -43,14 +43,20 @@ class Settings(BaseSettings):
     ai_provider: Literal["none", "mock", "openai", "gemini", "openai_compatible", "local"] = "none"
     ai_model: str = Field(default="", max_length=120)
     ai_api_key: str = Field(default="", repr=False)
+    gemini_api_key: str = Field(default="", repr=False)
+    gemini_model: str = Field(default="", max_length=120)
     ai_base_url: str = Field(default="", max_length=300)
-    ai_timeout_seconds: float = Field(default=8.0, ge=1.0, le=60.0)
+    ai_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
     ai_max_input_tokens: int = Field(default=2200, ge=256, le=32000)
     ai_max_output_tokens: int = Field(default=700, ge=100, le=4096)
     ai_retry_limit: int = Field(default=2, ge=0, le=5)
-    ai_rate_limit_per_minute: int = Field(default=20, ge=1, le=1000)
+    ai_rate_limit_per_minute: int = Field(default=15, ge=1, le=1000)
     ai_daily_user_limit: int = Field(default=60, ge=1, le=10000)
+    ai_project_rpm_limit: int = Field(default=15, ge=1, le=1000)
+    ai_project_tpm_limit: int = Field(default=250_000, ge=1000, le=10_000_000)
+    ai_project_rpd_limit: int = Field(default=500, ge=1, le=100_000)
     ai_max_concurrent_requests: int = Field(default=3, ge=1, le=50)
+    ai_fallback_to_mock: bool = False
     ai_input_cost_per_1k: float = Field(default=0.0, ge=0.0)
     ai_output_cost_per_1k: float = Field(default=0.0, ge=0.0)
 
@@ -151,12 +157,33 @@ class Settings(BaseSettings):
         return f"{base}/auth/v1" if base else "careertwin-isolated-test-auth"
 
     @property
+    def effective_ai_api_key(self) -> str:
+        """Resolve server-side provider API key without exposing secrets."""
+        if self.ai_provider == "gemini":
+            return (self.gemini_api_key or self.ai_api_key).strip()
+        return self.ai_api_key.strip()
+
+    @property
+    def effective_ai_model(self) -> str:
+        """Resolve active model identifier for the configured provider."""
+        if self.ai_provider == "gemini":
+            if self.gemini_model.strip():
+                return self.gemini_model.strip()
+            legacy = self.ai_model.strip()
+            if legacy and "mock" not in legacy.lower():
+                return legacy
+            return "gemini-3.5-flash-lite"
+        if self.ai_provider == "mock":
+            return (self.ai_model or "careertwin-simulated-mock-v1").strip()
+        return self.ai_model.strip()
+
+    @property
     def effective_ai_provider(self) -> Literal["none", "mock", "openai", "gemini"]:
         """Normalize provider configuration safely."""
         if self.ai_provider in ("openai", "openai_compatible"):
-            return "openai" if self.ai_api_key.strip() else "none"
+            return "openai" if self.effective_ai_api_key else "none"
         if self.ai_provider == "gemini":
-            return "gemini" if self.ai_api_key.strip() else "none"
+            return "gemini" if self.effective_ai_api_key else "none"
         if self.ai_provider == "mock":
             return "mock"
         return "none"

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from app.api.v1.dependencies_ai import (
     _ai_breaker_cache,
+    _ai_project_quota_cache,
     _ai_rate_limiter_cache,
     _ai_repository_cache,
 )
@@ -63,6 +64,7 @@ def client(test_settings: Settings) -> Generator[TestClient, None, None]:
     _rate_limiter_cache.clear()
     _ai_repository_cache.clear()
     _ai_breaker_cache.clear()
+    _ai_project_quota_cache.clear()
     _ai_rate_limiter_cache.clear()
     app = create_app(settings=test_settings)
     with TestClient(app) as test_client:
@@ -78,4 +80,5 @@ def client(test_settings: Settings) -> Generator[TestClient, None, None]:
     _rate_limiter_cache.clear()
     _ai_repository_cache.clear()
     _ai_breaker_cache.clear()
+    _ai_project_quota_cache.clear()
     _ai_rate_limiter_cache.clear()

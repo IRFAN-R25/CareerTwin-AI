@@ -77,9 +77,9 @@ export function DashboardPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
+    void Promise.allSettled([
       fetchSkillProfile(controller.signal),
-      fetchCareerProfile(controller.signal).catch(() => null),
+      fetchCareerProfile(controller.signal),
       fetchAssessmentHistory(controller.signal),
       fetchRecommendations(controller.signal),
       fetchRecommendationHistory(controller.signal),
@@ -88,47 +88,60 @@ export function DashboardPage() {
       fetchInterviewHistory(controller.signal),
       fetchResumeHistory(controller.signal),
     ])
-      .then(
-        ([
-          profile,
-          cProfile,
-          history,
-          recommendations,
-          recHist,
-          saved,
-          activeRoadmap,
-          interviewHist,
-          resumeHist,
-        ]) => {
-          setSkillProfile(profile);
-          setCareerProfile(cProfile);
-          setLatestSession(history.sessions[0] ?? null);
-          setRecResponse(recommendations);
-          setRecHistory(recHist.history);
-          setSavedCount(saved.saved_careers.length);
-          setRoadmap(activeRoadmap);
-          setLatestInterview(interviewHist.history[0] ?? null);
-          setLatestResume(resumeHist.history[0] ?? null);
-
-          const targetCareerId =
-            activeRoadmap?.career_id ??
-            saved.saved_careers[0]?.career_id ??
-            (profile.assessments_completed > 0
-              ? recommendations.recommendations[0]?.career_id
-              : undefined);
-          if (targetCareerId) {
-            return fetchSkillGapAnalysis(targetCareerId, controller.signal).then((gapRes) => {
-              setGapAnalysis(gapRes);
-            });
-          }
+      .then((results) => {
+        if (controller.signal.aborted) {
           return undefined;
-        },
-      )
-      .catch(() => {
-        // Error state surfaced only on active failures; workspace handles empty partial fetches gracefully.
+        }
+        const [
+          profileRes,
+          cProfileRes,
+          historyRes,
+          recRes,
+          recHistRes,
+          savedRes,
+          roadmapRes,
+          interviewRes,
+          resumeRes,
+        ] = results;
+        const profile = profileRes.status === 'fulfilled' ? profileRes.value : null;
+        const cProfile = cProfileRes.status === 'fulfilled' ? cProfileRes.value : null;
+        const history = historyRes.status === 'fulfilled' ? historyRes.value : null;
+        const recommendations = recRes.status === 'fulfilled' ? recRes.value : null;
+        const recHist = recHistRes.status === 'fulfilled' ? recHistRes.value : null;
+        const saved = savedRes.status === 'fulfilled' ? savedRes.value : null;
+        const activeRoadmap = roadmapRes.status === 'fulfilled' ? roadmapRes.value : null;
+        const interviewHist = interviewRes.status === 'fulfilled' ? interviewRes.value : null;
+        const resumeHist = resumeRes.status === 'fulfilled' ? resumeRes.value : null;
+
+        if (profile) setSkillProfile(profile);
+        if (cProfile) setCareerProfile(cProfile);
+        if (history) setLatestSession(history.sessions[0] ?? null);
+        if (recommendations) setRecResponse(recommendations);
+        if (recHist) setRecHistory(recHist.history);
+        if (saved) setSavedCount(saved.saved_careers.length);
+        setRoadmap(activeRoadmap);
+        if (interviewHist) setLatestInterview(interviewHist.history[0] ?? null);
+        if (resumeHist) setLatestResume(resumeHist.history[0] ?? null);
+
+        const targetCareerId =
+          activeRoadmap?.career_id ??
+          saved?.saved_careers[0]?.career_id ??
+          ((profile?.assessments_completed ?? 0) > 0
+            ? recommendations?.recommendations[0]?.career_id
+            : undefined);
+        if (targetCareerId) {
+          return fetchSkillGapAnalysis(targetCareerId, controller.signal)
+            .then((gapRes) => {
+              setGapAnalysis(gapRes);
+            })
+            .catch(() => undefined);
+        }
+        return undefined;
       })
       .finally(() => {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       });
 
     return () => {
@@ -153,7 +166,11 @@ export function DashboardPage() {
       .filter((t) => !t.completed)
       .slice(0, 3) ?? [];
 
-  const nextActionTitle = !recResponse?.profile_configured
+  const isOnboardingConfigured = Boolean(
+    careerProfile?.configured || recResponse?.profile_configured,
+  );
+
+  const nextActionTitle = !isOnboardingConfigured
     ? 'Complete Career Onboarding'
     : !hasAssessmentEvidence
       ? 'Take Your First Skill Assessment'
@@ -163,7 +180,7 @@ export function DashboardPage() {
           ? `Priority Skill Gap: ${gapAnalysis.learning_priorities[0]?.skill ?? 'Skill Gap'}`
           : `Explore ${topCareer?.title ?? 'Recommended Careers'}`;
 
-  const nextActionDescription = !recResponse?.profile_configured
+  const nextActionDescription = !isOnboardingConfigured
     ? 'Tell CareerTwin about your academic year, skills, and daily study budget to personalize guidance.'
     : !hasAssessmentEvidence
       ? 'Verify your foundational proficiency in Python, Web Development, or DSA to unlock career rankings.'
@@ -173,7 +190,7 @@ export function DashboardPage() {
           ? gapAnalysis.learning_priorities[0].recommended_action
           : 'Review career rankings and generate an adaptive learning roadmap.';
 
-  const nextActionTarget = !recResponse?.profile_configured
+  const nextActionTarget = !isOnboardingConfigured
     ? '/onboarding'
     : !hasAssessmentEvidence
       ? '/assessments'
@@ -181,7 +198,7 @@ export function DashboardPage() {
         ? '/roadmap'
         : `/careers/${gapAnalysis?.career_id ?? topCareer?.career_id ?? 'ai_engineer'}`;
 
-  const nextActionCta = !recResponse?.profile_configured
+  const nextActionCta = !isOnboardingConfigured
     ? 'Complete Onboarding'
     : !hasAssessmentEvidence
       ? 'Start Skill Assessment'

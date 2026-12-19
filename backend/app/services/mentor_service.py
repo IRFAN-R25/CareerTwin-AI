@@ -94,15 +94,26 @@ class MentorService:
         utc_day = datetime.now(UTC).strftime("%Y-%m-%d")
         today = self._ai_repo.count_daily_usage(user_id, utc_day)
         provider = self._settings.effective_ai_provider
-        limitations = (
-            "Live external LLM configured with strict schema grounding and PII redaction."
-            if mode == "live_ai"
-            else (
-                "Simulated AI development mode active (no external paid LLM calls)."
-                if mode == "simulated_mock"
-                else "Rule-based deterministic intelligence active (no external LLM configured)."
+        if mode == "live_ai":
+            if provider == "gemini":
+                limitations = (
+                    "Live Google Gemini free-tier integration active "
+                    f"(limits: {self._settings.ai_project_rpm_limit} RPM, "
+                    f"{self._settings.ai_project_tpm_limit // 1000}K TPM, "
+                    f"{self._settings.ai_project_rpd_limit} RPD). Free-tier prompts may be "
+                    "reviewed by Google for product improvement; raw resumes and PII are stripped."
+                )
+            else:
+                limitations = (
+                    "Live external LLM configured with strict schema grounding and PII redaction."
+                )
+        elif mode == "simulated_mock":
+            limitations = "Simulated AI development mode active (no external paid LLM calls)."
+        else:
+            limitations = (
+                "Rule-based deterministic intelligence active (no external LLM configured)."
             )
-        )
+
         fallback_model = "simulated-mock-v1" if mode == "simulated_mock" else "none"
         return AIStatusResponse(
             provider=provider,
@@ -110,7 +121,7 @@ class MentorService:
             mode_label=ai_mode_label(mode),
             is_live_ai=mode == "live_ai",
             is_simulated=mode == "simulated_mock",
-            model=self._settings.ai_model or fallback_model,
+            model=self._settings.effective_ai_model or fallback_model,
             daily_limit=self._settings.ai_daily_user_limit,
             requests_today=today,
             feature_flags={
@@ -407,11 +418,15 @@ class MentorService:
             allowed_evidence_ids=allowed_ids,
         )
 
-        # Recent conversation turns only (minimized context)
-        history_turns = [
-            {"role": m.role, "content": sanitize_prompt_input(m.content, max_length=240)}
-            for m in self._ai_repo.list_messages(active_conv_id, user_id)[-6:]
-        ]
+        # Recent conversation turns only (minimized context; skip DB read for brand-new thread)
+        history_turns = (
+            [
+                {"role": m.role, "content": sanitize_prompt_input(m.content, max_length=240)}
+                for m in self._ai_repo.list_messages(active_conv_id, user_id)[-6:]
+            ]
+            if conversation_id
+            else []
+        )
 
         ctx = AIRequestContext(
             task_type="career_mentor_chat",

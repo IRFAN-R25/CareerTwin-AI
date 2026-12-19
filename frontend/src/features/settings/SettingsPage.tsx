@@ -57,32 +57,37 @@ export function SettingsPage() {
   const [deleting, setDeleting] = useState(false);
   const [careerProfile, setCareerProfile] = useState<StudentCareerProfileResponse | null>(null);
   const [aiStatus, setAiStatus] = useState<AIStatusResponse | null>(null);
+  const [loadingSettings, setLoadingSettings] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchAccountProfile(controller.signal)
-      .then((profile) => {
-        setDisplayName(profile.display_name || session?.user.fullName || '');
-        setDailyGoalMinutes(String(profile.daily_learning_minutes));
-        setWeeklyDigest(profile.weekly_digest_enabled);
-        setTelemetryOptIn(profile.telemetry_opt_in);
+    void Promise.allSettled([
+      fetchAccountProfile(controller.signal),
+      fetchCareerProfile(controller.signal),
+      fetchAIStatus(controller.signal),
+    ])
+      .then(([acctRes, cpRes, aiRes]) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (acctRes.status === 'fulfilled') {
+          const profile = acctRes.value;
+          setDisplayName(profile.display_name || session?.user.fullName || '');
+          setDailyGoalMinutes(String(profile.daily_learning_minutes));
+          setWeeklyDigest(profile.weekly_digest_enabled);
+          setTelemetryOptIn(profile.telemetry_opt_in);
+        }
+        if (cpRes.status === 'fulfilled') {
+          setCareerProfile(cpRes.value);
+        }
+        if (aiRes.status === 'fulfilled') {
+          setAiStatus(aiRes.value);
+        }
       })
-      .catch(() => {
-        // Connectivity pill handles unreachable backend cleanly.
-      });
-    fetchCareerProfile(controller.signal)
-      .then((cp) => {
-        setCareerProfile(cp);
-      })
-      .catch(() => {
-        // Optional secondary read
-      });
-    fetchAIStatus(controller.signal)
-      .then((st) => {
-        setAiStatus(st);
-      })
-      .catch(() => {
-        // Optional secondary read
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingSettings(false);
+        }
       });
     return () => {
       controller.abort();
@@ -385,7 +390,9 @@ export function SettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
-              {careerProfile?.configured ? (
+              {loadingSettings ? (
+                <p className="text-slate-500">Loading saved career preferences...</p>
+              ) : careerProfile?.configured ? (
                 <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
                   <p className="font-semibold text-navy-900">
                     {careerProfile.department} ({careerProfile.academic_year})

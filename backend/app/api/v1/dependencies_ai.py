@@ -11,12 +11,14 @@ from app.repositories.postgres_repositories import PostgresAIRepository
 from app.services.ai_provider import (
     AIOrchestrator,
     CircuitBreakerState,
+    ProjectQuotaTracker,
     build_ai_provider,
 )
 
 _ai_repository_cache: dict[str, SQLiteAIRepository] = {}
 _ai_breaker_cache: dict[str, CircuitBreakerState] = {}
 _ai_rate_limiter_cache: dict[str, SlidingWindowRateLimiter] = {}
+_ai_project_quota_cache: dict[str, ProjectQuotaTracker] = {}
 
 
 def get_ai_repository(
@@ -37,7 +39,7 @@ def get_ai_orchestrator(
     ai_repo: Annotated[AIRepositoryPort, Depends(get_ai_repository)],
 ) -> AIOrchestrator:
     """Construct provider-independent AIOrchestrator with shared breaker and rate limiter."""
-    provider_key = f"{settings.effective_ai_provider}:{settings.ai_model}"
+    provider_key = f"{settings.effective_ai_provider}:{settings.effective_ai_model}"
     breaker = _ai_breaker_cache.get(provider_key)
     if breaker is None:
         breaker = CircuitBreakerState()
@@ -51,10 +53,20 @@ def get_ai_orchestrator(
         )
         _ai_rate_limiter_cache[settings.database_path] = limiter
 
+    project_quota = _ai_project_quota_cache.get(provider_key)
+    if project_quota is None:
+        project_quota = ProjectQuotaTracker(
+            rpm_limit=settings.ai_project_rpm_limit,
+            tpm_limit=settings.ai_project_tpm_limit,
+            rpd_limit=settings.ai_project_rpd_limit,
+        )
+        _ai_project_quota_cache[provider_key] = project_quota
+
     return AIOrchestrator(
         provider=build_ai_provider(settings),
         settings=settings,
         ai_repo=ai_repo,
         circuit_breaker=breaker,
         rate_limiter=limiter,
+        project_quota=project_quota,
     )

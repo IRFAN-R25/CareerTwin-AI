@@ -68,7 +68,9 @@ export function CareerExplorerPage() {
       }
       setError(err instanceof Error ? err.message : 'Unable to load career recommendations.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 

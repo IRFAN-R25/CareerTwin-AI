@@ -72,7 +72,7 @@ def get_mentor_service(
     summary="Inspect AI Provider Mode & Budget Status",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_ai_status(
+def get_ai_status(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[MentorService, Depends(get_mentor_service)],
 ) -> AIStatusResponse:
@@ -86,7 +86,7 @@ async def get_ai_status(
     summary="Inspect User AI Telemetry Summary",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_ai_usage_summary(
+def get_ai_usage_summary(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[MentorService, Depends(get_mentor_service)],
 ) -> AIUsageSummaryResponse:
@@ -100,7 +100,7 @@ async def get_ai_usage_summary(
     summary="List Career Mentor Conversations",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_mentor_conversations(
+def list_mentor_conversations(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[MentorService, Depends(get_mentor_service)],
 ) -> MentorConversationListResponse:
@@ -114,7 +114,7 @@ async def list_mentor_conversations(
     summary="Get Career Mentor Conversation Detail",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_mentor_conversation(
+def get_mentor_conversation(
     conversation_id: Annotated[str, Path(pattern=CONVERSATION_ID_PATTERN)],
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[MentorService, Depends(get_mentor_service)],
@@ -170,7 +170,7 @@ async def stream_mentor_chat(
     summary="Delete Career Mentor Conversation",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def delete_mentor_conversation(
+def delete_mentor_conversation(
     conversation_id: Annotated[str, Path(pattern=CONVERSATION_ID_PATTERN)],
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[MentorService, Depends(get_mentor_service)],

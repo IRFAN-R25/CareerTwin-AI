@@ -50,7 +50,7 @@ class DeleteAccountRequest(BaseModel):
     summary="Get Authenticated Student Account Profile",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_account_profile(
+def get_account_profile(
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     service: Annotated[AccountService, Depends(get_account_service)],
 ) -> dict[str, Any]:
@@ -63,7 +63,7 @@ async def get_account_profile(
     summary="Update Authenticated Student Account Profile",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def update_account_profile(
+def update_account_profile(
     payload: UpdateAccountProfileRequest,
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     service: Annotated[AccountService, Depends(get_account_service)],
@@ -83,7 +83,7 @@ async def update_account_profile(
     summary="Export Authenticated User Application Data",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def export_account_data(
+def export_account_data(
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     service: Annotated[AccountService, Depends(get_account_service)],
 ) -> dict[str, Any]:
@@ -96,7 +96,7 @@ async def export_account_data(
     summary="Consent-Based Verified Anonymous Workspace Migration",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def import_anonymous_workspace(
+def import_anonymous_workspace(
     payload: ImportWorkspaceRequest,
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     service: Annotated[AccountService, Depends(get_account_service)],

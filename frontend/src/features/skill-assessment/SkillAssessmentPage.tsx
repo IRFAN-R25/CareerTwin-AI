@@ -647,7 +647,7 @@ export function SkillAssessmentPage() {
                       Assessment History
                     </CardTitle>
                     <CardDescription>
-                      Completed sessions persisted in local SQLite storage.
+                      Completed assessment sessions synced with your account workspace.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>

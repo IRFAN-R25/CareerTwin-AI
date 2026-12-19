@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -14,6 +15,7 @@ from app.repositories.career_repository import (
     CareerRepositoryPort,
     RecommendationSnapshotRecord,
 )
+from app.repositories.postgres_repositories import postgres_user_tx_scope
 from app.schemas.careers import (
     CareerCatalogResponse,
     CareerCompareResponse,
@@ -138,9 +140,29 @@ class CareerService:
         payload: StudentCareerProfileRequest,
     ) -> StudentCareerProfileResponse:
         """Persist validated career profile and refresh recommendation snapshot."""
-        self._career_repo.upsert_career_profile(client_id, payload.model_dump())
-        await self.refresh_recommendations(client_id=client_id, trigger_source="profile_updated")
-        return self.get_profile(client_id=client_id)
+        saved_rec = self._career_repo.upsert_career_profile(client_id, payload.model_dump())
+        await self.refresh_recommendations(
+            client_id=client_id,
+            trigger_source="profile_updated",
+            preloaded_profile=saved_rec,
+        )
+        skill_profile = self._get_skill_profile_dict(client_id)
+        verified_labels = self._get_verified_skill_labels(skill_profile)
+        return StudentCareerProfileResponse(
+            client_id=client_id,
+            configured=True,
+            department=payload.department,
+            academic_year=payload.academic_year,
+            self_reported_skills=list(payload.self_reported_skills),
+            assessment_verified_skills=verified_labels,
+            career_interests=list(payload.career_interests),
+            preferred_roles=list(payload.preferred_roles),
+            experience_level=payload.experience_level,
+            daily_learning_minutes=payload.daily_learning_minutes,
+            short_term_goal=payload.short_term_goal,
+            long_term_goal=payload.long_term_goal,
+            updated_at=saved_rec.updated_at,
+        )
 
     def list_careers(
         self,
@@ -351,7 +373,8 @@ class CareerService:
             fallback_any = False
             notice_msg: str | None = None
             enhanced_any = False
-            for item in recommendations[:3]:
+            max_ai_careers = 1 if self._orchestrator.current_mode() == "live_ai" else 3
+            for item in recommendations[:max_ai_careers]:
                 allowed_ids = [
                     f"career:{item['career_id']}",
                     "profile:self_reported",
@@ -493,9 +516,14 @@ class CareerService:
         *,
         client_id: str,
         trigger_source: str = "manual_refresh",
+        preloaded_profile: Any | None = None,
     ) -> RecommendationListResponse:
         """Recalculate ranked recommendations, optionally enhance top explanations, and persist."""
-        profile_record = self._career_repo.get_career_profile(client_id)
+        profile_record = (
+            preloaded_profile
+            if preloaded_profile is not None
+            else self._career_repo.get_career_profile(client_id)
+        )
         profile_data = profile_record.profile if profile_record else None
         skill_profile = self._get_skill_profile_dict(client_id)
         saved_ids = {row.career_id for row in self._career_repo.list_saved_careers(client_id)}
@@ -560,22 +588,37 @@ class CareerService:
 
     async def get_recommendations(self, *, client_id: str) -> RecommendationListResponse:
         """Return recommendations synchronized with profile, assessments, and saves."""
-        latest = self._career_repo.get_latest_snapshot(client_id)
-        skill_profile = self._get_skill_profile_dict(client_id)
-        profile_record = self._career_repo.get_career_profile(client_id)
-        saved_ids = {row.career_id for row in self._career_repo.list_saved_careers(client_id)}
+        pg_url = str(getattr(self._career_repo, "database_url", "") or "")
+        tx_scope = postgres_user_tx_scope(pg_url, client_id) if pg_url else nullcontext()
+        with tx_scope:
+            latest = self._career_repo.get_latest_snapshot(client_id)
+            skill_profile = self._get_skill_profile_dict(client_id)
+            profile_record = self._career_repo.get_career_profile(client_id)
+            saved_ids = {row.career_id for row in self._career_repo.list_saved_careers(client_id)}
 
         current_assessments = int(skill_profile.get("assessments_completed", 0))
-        profile_updated_newer = bool(
+        profile_updated_newer = False
+        if latest and profile_record:
+            try:
+                prof_dt = datetime.fromisoformat(profile_record.updated_at.replace(" ", "T"))
+                snap_dt = datetime.fromisoformat(latest.created_at.replace(" ", "T"))
+                profile_updated_newer = prof_dt > snap_dt
+            except ValueError:
+                profile_updated_newer = profile_record.updated_at > latest.created_at
+        profile_state_mismatch = bool(
             latest
-            and profile_record
-            and profile_record.updated_at > latest.created_at
+            and bool(latest.payload.get("profile_configured")) != (profile_record is not None)
         )
         assessments_changed = bool(
             latest and int(latest.payload.get("assessments_completed", -1)) != current_assessments
         )
 
-        if latest is None or profile_updated_newer or assessments_changed:
+        if (
+            latest is None
+            or profile_updated_newer
+            or profile_state_mismatch
+            or assessments_changed
+        ):
             return await self.refresh_recommendations(
                 client_id=client_id,
                 trigger_source="auto_sync",

@@ -55,7 +55,7 @@ def get_analytics_service(
     summary="Get Account-Scoped Student Analytics Overview",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_student_analytics_overview(
+def get_student_analytics_overview(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[AnalyticsService, Depends(get_analytics_service)],
 ) -> StudentAnalyticsOverviewResponse:

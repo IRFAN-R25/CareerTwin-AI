@@ -104,7 +104,7 @@ async def generate_roadmap(
     summary="Toggle Learning Roadmap Task Completion",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def toggle_roadmap_task(
+def toggle_roadmap_task(
     task_id: Annotated[str, Path(pattern=TASK_ID_PATTERN)],
     payload: ToggleTaskRequest,
     client_id: Annotated[str, Depends(require_client_id)],
@@ -125,7 +125,7 @@ async def toggle_roadmap_task(
     summary="List Roadmap Adaptation History",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_roadmap_history(
+def list_roadmap_history(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[RoadmapService, Depends(get_roadmap_service)],
 ) -> RoadmapHistoryResponse:

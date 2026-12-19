@@ -146,7 +146,7 @@ def _ensure_isolated_test_auth(settings: Settings) -> None:
 
 
 @router.get("/auth/mode", response_model=AuthModeResponse, summary="Inspect Active Auth Mode")
-async def get_auth_mode(settings: Annotated[Settings, Depends(get_settings)]) -> AuthModeResponse:
+def get_auth_mode(settings: Annotated[Settings, Depends(get_settings)]) -> AuthModeResponse:
     """Expose non-secret authentication configuration metadata."""
     mode = settings.effective_auth_mode
     return AuthModeResponse(
@@ -164,7 +164,7 @@ async def get_auth_mode(settings: Annotated[Settings, Depends(get_settings)]) ->
 
 
 @router.get("/auth/.well-known/jwks.json", summary="Isolated Test Public JWKS")
-async def get_isolated_jwks(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, Any]:
+def get_isolated_jwks(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, Any]:
     """Expose public RSA key JWK when running isolated dev/test asymmetric JWT verification."""
     _ensure_isolated_test_auth(settings)
     return get_isolated_key_manager().get_public_jwk_set()
@@ -176,7 +176,7 @@ async def get_isolated_jwks(settings: Annotated[Settings, Depends(get_settings)]
     summary="Register Student (Isolated Local Test Auth)",
     dependencies=[Depends(enforce_auth_rate_limit)],
 )
-async def register_student(
+def register_student(
     payload: RegisterRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
@@ -217,7 +217,7 @@ async def register_student(
     summary="Verify Email Token (Isolated Local Test Auth)",
     dependencies=[Depends(enforce_auth_rate_limit)],
 )
-async def verify_student_email(
+def verify_student_email(
     payload: VerifyEmailRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
@@ -240,7 +240,7 @@ async def verify_student_email(
     summary="Sign In with Email & Password (Isolated Local Test Auth)",
     dependencies=[Depends(enforce_auth_rate_limit)],
 )
-async def login_student(
+def login_student(
     payload: LoginRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
@@ -292,7 +292,7 @@ async def login_student(
     summary="Request Password Reset (Isolated Local Test Auth)",
     dependencies=[Depends(enforce_auth_rate_limit)],
 )
-async def forgot_password(
+def forgot_password(
     payload: ForgotPasswordRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
@@ -317,7 +317,7 @@ async def forgot_password(
     summary="Complete Password Reset (Isolated Local Test Auth)",
     dependencies=[Depends(enforce_auth_rate_limit)],
 )
-async def reset_password(
+def reset_password(
     payload: ResetPasswordRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],
@@ -347,7 +347,7 @@ async def reset_password(
     summary="Revoke Active JWT on Logout",
     dependencies=[Depends(enforce_auth_rate_limit)],
 )
-async def logout_student(
+def logout_student(
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
 ) -> dict[str, bool]:
     """Revoke current token JTI in isolated test auth mode."""
@@ -356,7 +356,7 @@ async def logout_student(
 
 
 @router.get("/auth/session", response_model=AuthUserView, summary="Verify Current Auth Session")
-async def get_current_session(
+def get_current_session(
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     settings: Annotated[Settings, Depends(get_settings)],
     repo: Annotated[AuthAndAccountRepositoryPort, Depends(get_auth_repository)],

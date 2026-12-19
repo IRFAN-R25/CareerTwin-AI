@@ -110,7 +110,7 @@ async def submit_interview_answer(
     summary="Get Mock Interview Session Details",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def get_interview_session(
+def get_interview_session(
     session_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN)],
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[InterviewService, Depends(get_interview_service)],
@@ -125,7 +125,7 @@ async def get_interview_session(
     summary="List Mock Interview History",
     dependencies=[Depends(enforce_rate_limit)],
 )
-async def list_interview_history(
+def list_interview_history(
     client_id: Annotated[str, Depends(require_client_id)],
     service: Annotated[InterviewService, Depends(get_interview_service)],
 ) -> InterviewHistoryResponse:
