@@ -7,6 +7,7 @@ so PostgreSQL RLS (`auth.uid() = user_id`) enforces tenant isolation inside the 
 """
 
 import json
+import os
 import queue
 import threading
 import uuid
@@ -59,11 +60,22 @@ def _coerce_iso_ts(raw: Any) -> str:
     return str(raw)
 
 
+def _resolve_pool_size(default: int = 5) -> int:
+    """Resolve PostgreSQL connection pool size from DATABASE_POOL_SIZE (clamped 1..50)."""
+    raw = os.getenv("DATABASE_POOL_SIZE", "").strip()
+    if not raw:
+        return default
+    try:
+        return max(1, min(50, int(raw)))
+    except ValueError:
+        return default
+
+
 def _get_pool(database_url: str) -> queue.LifoQueue[Any]:
     with _PG_POOL_LOCK:
         pool = _PG_CONNECTION_POOLS.get(database_url)
         if pool is None:
-            pool = queue.LifoQueue(maxsize=16)
+            pool = queue.LifoQueue(maxsize=_resolve_pool_size(default=5))
             _PG_CONNECTION_POOLS[database_url] = pool
         return pool
 

@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # Local SQLite persistence & PostgreSQL cloud database URL (when configured)
     database_path: str = Field(default="data/careertwin_dev.db", min_length=1)
     database_url: str = Field(default="", repr=False)
+    database_pool_size: int = Field(default=5, ge=1, le=50)
     rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
     auth_rate_limit_per_minute: int = Field(default=30, ge=5, le=1000)
 
