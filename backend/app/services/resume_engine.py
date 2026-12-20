@@ -12,8 +12,27 @@ RESUME_PRIVACY_NOTICE = (
 
 RESUME_DISCLAIMER = (
     "Keyword and section matching measures lexical overlap with career requirements and "
-    "optional job descriptions. It does not guarantee ATS selection or predict hiring odds."
+    "recognized technical terms from optional job descriptions. Keyword presence is NOT "
+    "verified technical competency, does not guarantee ATS selection, and does not predict "
+    "hiring odds."
 )
+
+JD_TERM_ALIASES: dict[str, tuple[str, ...]] = {
+    "rest": ("rest api", "rest apis", "restful", "restful api"),
+    "ci/cd": ("continuous integration", "continuous delivery", "github actions"),
+    "node.js": ("nodejs", "node js"),
+    "next.js": ("nextjs", "next js"),
+    "postgresql": ("postgres",),
+    "kubernetes": ("k8s",),
+    "machine learning": ("ml",),
+    "scikit-learn": ("sklearn",),
+    "llm": ("llms", "large language model", "large language models"),
+    "rag": ("retrieval augmented generation", "retrieval-augmented generation"),
+    "javascript": ("js",),
+    "typescript": ("ts",),
+    "pytest": ("unit test", "unit tests", "unit testing"),
+    "accessibility": ("a11y", "wcag"),
+}
 
 SECTION_PATTERNS: dict[str, tuple[str, ...]] = {
     "Summary / Objective": ("summary", "objective", "profile", "about me"),
@@ -134,6 +153,7 @@ JD_KNOWN_TECH_TERMS: tuple[str, ...] = (
     "pytorch",
     "llm",
     "rag",
+    "machine learning",
     "rest",
     "graphql",
     "owasp",
@@ -205,7 +225,11 @@ def analyze_resume_content(
     cleaned_jd = job_description.strip()
     if cleaned_jd:
         norm_jd = re.sub(r"\s+", " ", cleaned_jd.lower())
-        jd_terms = [term for term in JD_KNOWN_TECH_TERMS if _contains_term(norm_jd, term)]
+        jd_terms = [
+            term
+            for term in JD_KNOWN_TECH_TERMS
+            if any(_contains_term(norm_jd, cand) for cand in (term, *JD_TERM_ALIASES.get(term, ())))
+        ]
         if not jd_terms:
             # Fall back to meaningful >4-char tokens from JD if specialized
             raw_tokens = re.findall(r"\b[a-zA-Z][a-zA-Z0-9+#.-]{3,20}\b", norm_jd)
@@ -233,7 +257,8 @@ def analyze_resume_content(
             jd_terms = seen[:12]
 
         for term in jd_terms:
-            if _contains_term(normalized_resume, term):
+            cands = (term, *JD_TERM_ALIASES.get(term, ()))
+            if any(_contains_term(normalized_resume, cand) for cand in cands):
                 matched_jd.append(term)
             else:
                 missing_jd.append(term)
@@ -269,7 +294,7 @@ def analyze_resume_content(
         )
     if missing_jd:
         improvements.append(
-            "Incorporate honest, verified experience matching missing job description terms: "
+            "Only add missing job description terms if truthful and backed by real work: "
             + ", ".join(missing_jd[:5])
             + "."
         )

@@ -509,10 +509,19 @@ def aggregate_skill_profile(
                     / sum(weights),
                     1,
                 )
+                latest_score: float | None = round(float(scores_list[0]), 1)
+                historical_mean: float | None = round(
+                    sum(float(s) for s in scores_list) / len(scores_list), 1
+                )
             else:
                 avg_score = 0.0
+                latest_score = 0.0
+                historical_mean = 0.0
             answered = int(stat["total_answered"])  # type: ignore[arg-type]
             correct = int(stat["total_correct"])  # type: ignore[arg-type]
+            combined_raw_accuracy = (
+                round((correct / answered) * 100.0, 1) if answered > 0 else 0.0
+            )
             if answered < 2:
                 status_label = "Insufficient Evidence"
             elif avg_score >= 75.0:
@@ -529,6 +538,10 @@ def aggregate_skill_profile(
                     "group": defn.group,
                     "status": status_label,
                     "proficiency_score": avg_score,
+                    "recency_weighted_score": avg_score,
+                    "latest_score": latest_score,
+                    "historical_mean_score": historical_mean,
+                    "raw_accuracy": combined_raw_accuracy,
                     "assessments_count": int(stat["attempts"]),  # type: ignore[arg-type]
                     "questions_answered": answered,
                     "questions_correct": correct,
@@ -564,6 +577,9 @@ def aggregate_skill_profile(
         "strongest_categories": strongest,
         "focus_categories": focus_areas,
         "skills": skills,
-        "evaluation_method": "Rule-based deterministic aggregation (Phase 2 local profile)",
+        "evaluation_method": (
+            "Rule-based deterministic recency-weighted aggregation "
+            "(exponential decay=0.25; latest attempt weighted highest)"
+        ),
         "disclaimer": ASSESSMENT_DISCLAIMER,
     }

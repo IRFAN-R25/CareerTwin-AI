@@ -79,10 +79,22 @@ export function StudentAnalyticsPage() {
     );
   }
 
+  const shortDomainLabel: Record<string, string> = {
+    python_programming: 'Python',
+    web_development: 'Web Dev',
+    data_structures_algorithms: 'DSA',
+    database_management: 'Databases',
+    ai_machine_learning: 'AI / ML',
+    logical_reasoning: 'Logic',
+    quantitative_aptitude: 'Quant',
+    communication_skills: 'Comm',
+  };
+
   const assessedChartData = data.skill_mastery_series.map((s) => ({
-    label: s.category_label.split(' ')[0] ?? s.category_label,
-    score: s.proficiency_score ?? 0,
-    status: s.is_assessed ? 'Verified' : 'Unassessed',
+    label: shortDomainLabel[s.category] ?? s.category_label.split(' ')[0] ?? s.category_label,
+    fullLabel: s.category_label,
+    score: s.is_assessed ? (s.proficiency_score ?? 0) : null,
+    status: s.is_assessed ? 'Verified' : 'Unassessed (no evidence)',
   }));
 
   const gapDistData = Object.entries(data.skill_gap_distribution).map(([key, count]) => ({
@@ -119,14 +131,14 @@ export function StudentAnalyticsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Verified Skill Mastery</CardDescription>
+            <CardDescription>Verified Skill Mastery (Recency-Weighted)</CardDescription>
             <CardTitle className="flex items-center gap-2 text-2xl tabular-nums">
               <Award className="h-5 w-5 text-royal-600" aria-hidden="true" />
               {data.overall_mastery_score !== null ? `${String(data.overall_mastery_score)}%` : '—'}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-slate-600">
-            {String(data.assessments_completed)} diagnostic assessment(s) completed
+            {String(data.assessments_completed)} diagnostic assessment(s) completed (decay 0.25)
           </CardContent>
         </Card>
 
@@ -145,7 +157,7 @@ export function StudentAnalyticsPage() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Logged Learning Effort</CardDescription>
+            <CardDescription>Estimated Completed Learning Effort</CardDescription>
             <CardTitle className="flex items-center gap-2 text-2xl tabular-nums">
               <Clock className="h-5 w-5 text-emerald-600" aria-hidden="true" />
               {String(data.estimated_completed_minutes)} min
@@ -180,7 +192,7 @@ export function StudentAnalyticsPage() {
               Domain Skill Mastery Overview
             </CardTitle>
             <CardDescription>
-              Demonstrated scores across the 8 curated domains. Zero bars on unassessed categories indicate missing evidence, not failure.
+              Recency-weighted mastery across the 8 curated domains (latest attempt weighted highest). Unassessed categories are omitted rather than scored as 0%.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -190,11 +202,17 @@ export function StudentAnalyticsPage() {
               aria-label="Bar chart displaying verified skill mastery across 8 assessment categories"
             >
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={assessedChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <BarChart data={assessedChartData} margin={{ top: 8, right: 12, left: -16, bottom: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#475569' }} />
+                  <XAxis dataKey="label" interval={0} tick={{ fontSize: 10, fill: '#475569' }} angle={-18} textAnchor="end" />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Tooltip />
+                  <Tooltip
+                    formatter={(value: number | string) => [`${String(value)}%`, 'Verified Mastery (Recency-Weighted)']}
+                    labelFormatter={(_lbl, payload) => {
+                      const entry = payload[0]?.payload as { fullLabel?: string; status?: string } | undefined;
+                      return entry ? `${entry.fullLabel ?? ''} — ${entry.status ?? ''}` : '';
+                    }}
+                  />
                   <Bar dataKey="score" name="Verified Mastery (%)" fill="#1D4ED8" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
@@ -234,10 +252,18 @@ export function StudentAnalyticsPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={data.career_alignment_comparison}
-                    margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
+                    margin={{ top: 8, right: 12, left: -16, bottom: 32 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="title" tick={{ fontSize: 10, fill: '#475569' }} />
+                    <XAxis
+                      dataKey="title"
+                      interval={0}
+                      angle={-18}
+                      textAnchor="end"
+                      height={54}
+                      tick={{ fontSize: 10, fill: '#475569' }}
+                      tickFormatter={(t: string) => (t.length > 16 ? `${t.slice(0, 15)}…` : t)}
+                    />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#475569' }} />
                     <Tooltip />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />

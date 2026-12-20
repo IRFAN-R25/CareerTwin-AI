@@ -328,28 +328,41 @@ class CareerService:
         ]
 
         notes: list[str] = []
-        highest_aligned = max(
-            details,
-            key=lambda d: (
-                d.personalized_alignment.alignment_score if d.personalized_alignment else 0.0
-            ),
-        )
-        if highest_aligned.personalized_alignment:
-            notes.append(
-                f"Highest current alignment among compared options: {highest_aligned.title} "
-                f"({highest_aligned.personalized_alignment.alignment_score}%)."
-            )
-        highest_evidence = max(
-            details,
-            key=lambda d: (
-                d.personalized_alignment.evidence_coverage if d.personalized_alignment else 0.0
-            ),
-        )
-        if highest_evidence.personalized_alignment:
-            notes.append(
-                f"Strongest assessment evidence coverage: {highest_evidence.title} "
-                f"({highest_evidence.personalized_alignment.evidence_coverage}%)."
-            )
+        aligned_with_scores = [
+            (d.title, d.personalized_alignment.alignment_score)
+            for d in details
+            if d.personalized_alignment is not None
+        ]
+        if aligned_with_scores:
+            top_align = max(score for _, score in aligned_with_scores)
+            tied_align = [title for title, score in aligned_with_scores if score == top_align]
+            if len(tied_align) == 1:
+                notes.append(
+                    f"Highest current alignment among compared options: {tied_align[0]} "
+                    f"({top_align}%)."
+                )
+            else:
+                notes.append(
+                    f"Tied for highest current alignment ({top_align}%): "
+                    f"{', '.join(tied_align)}."
+                )
+
+        evidence_with_scores = [
+            (d.title, d.personalized_alignment.evidence_coverage)
+            for d in details
+            if d.personalized_alignment is not None
+        ]
+        if evidence_with_scores:
+            top_ev = max(cov for _, cov in evidence_with_scores)
+            tied_ev = [title for title, cov in evidence_with_scores if cov == top_ev]
+            if len(tied_ev) == 1:
+                notes.append(
+                    f"Strongest assessment evidence coverage: {tied_ev[0]} ({top_ev}%)."
+                )
+            else:
+                notes.append(
+                    f"Tied assessment evidence coverage ({top_ev}%): {', '.join(tied_ev)}."
+                )
 
         return CareerCompareResponse(compared_careers=details, comparison_notes=notes)
 

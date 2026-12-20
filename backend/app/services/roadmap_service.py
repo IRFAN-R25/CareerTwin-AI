@@ -37,7 +37,11 @@ from app.services.grounding import (
     retrieve_grounded_catalog_context,
     validate_ai_roadmap_suggestions,
 )
-from app.services.roadmap_engine import generate_adaptive_roadmap
+from app.services.roadmap_engine import (
+    generate_adaptive_roadmap,
+    pack_tasks_into_schedule,
+    reconcile_adaptation_metadata,
+)
 from app.services.skill_gap_engine import evaluate_career_skill_gap
 
 logger = logging.getLogger("careertwin.roadmaps")
@@ -136,26 +140,25 @@ class RoadmapService:
                 )
                 weeks = roadmap_payload.get("weeks", [])
                 if accepted and weeks:
-                    last_week = weeks[-1]
-                    week_num = int(last_week["week_number"])
-                    last_day = max(
-                        (int(t.get("day_number", 1)) for t in last_week.get("tasks", [])),
-                        default=1,
-                    )
-                    for offset, sug in enumerate(accepted, start=1):
+                    existing_tasks = [t for w in weeks for t in w.get("tasks", [])]
+                    for sug in accepted:
                         key = f"ai|{roadmap_payload['career_id']}|{sug['skill']}|{sug['title']}"
                         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
                         task_id = f"task_ai_{digest}"
                         prev_done = completed_tasks.get(task_id)
-                        last_week["tasks"].append(
+                        est_mins = min(
+                            max(15, int(daily_learning_minutes)),
+                            max(15, int(sug["estimated_minutes"])),
+                        )
+                        existing_tasks.append(
                             {
                                 "task_id": task_id,
-                                "week_number": week_num,
-                                "day_number": min(7, last_day + offset - 1),
+                                "week_number": 1,
+                                "day_number": 1,
                                 "title": sug["title"],
                                 "skill": sug["skill"],
                                 "task_type": sug["task_type"],
-                                "estimated_minutes": sug["estimated_minutes"],
+                                "estimated_minutes": est_mins,
                                 "priority": "medium",
                                 "learning_objectives": [sug["completion_criterion"]],
                                 "practical_exercise": sug["completion_criterion"],
@@ -173,11 +176,13 @@ class RoadmapService:
                                 "ai_generated": True,
                             }
                         )
-                        last_week["total_minutes"] = int(last_week["total_minutes"]) + int(
-                            sug["estimated_minutes"]
-                        )
 
-                    all_tasks = [t for w in weeks for t in w.get("tasks", [])]
+                    # Re-pack ALL tasks (deterministic + AI) strictly within daily budget
+                    repacked_weeks = pack_tasks_into_schedule(
+                        existing_tasks, daily_learning_minutes
+                    )
+                    roadmap_payload["weeks"] = repacked_weeks
+                    all_tasks = [t for w in repacked_weeks for t in w.get("tasks", [])]
                     total_tasks = len(all_tasks)
                     done_count = sum(1 for t in all_tasks if t.get("completed"))
                     roadmap_payload["total_tasks"] = total_tasks
@@ -350,6 +355,26 @@ class RoadmapService:
             completed_tasks=completed_tasks,
         )
 
+        # Reconcile adaptation summary & exact diff counts AFTER AI task insertion
+        final_tasks = [t for w in generated.get("weeks", []) for t in w.get("tasks", [])]
+        reconciled_summary, diff_meta = reconcile_adaptation_metadata(
+            previous_roadmap=previous_payload,
+            all_tasks=final_tasks,
+            career_id=career.id,
+            career_title=career.title,
+            trigger_source=trigger_source,
+            daily_learning_minutes=daily_minutes,
+            weeks_count=len(generated.get("weeks", [])),
+        )
+        generated["adaptation_summary"] = reconciled_summary
+        removed_titles: list[str] = list(diff_meta.get("removed_task_titles", []))
+        if removed_titles:
+            preview = ", ".join(removed_titles[:4])
+            generated["adaptation_reasons"] = [
+                *list(generated.get("adaptation_reasons", [])),
+                f"Removed task(s): {preview}.",
+            ]
+
         now = datetime.now(UTC).isoformat()
         next_version = (previous_record.version_number + 1) if previous_record else 1
         roadmap_id = (
@@ -370,6 +395,8 @@ class RoadmapService:
             "ai_limitations": ai_limitations,
             "_assessments_completed": assessments_completed,
             "_profile_updated_at": profile_record.updated_at if profile_record else None,
+            "_removed_task_titles": removed_titles,
+            "_adaptation_diff": diff_meta,
             **generated,
         }
 

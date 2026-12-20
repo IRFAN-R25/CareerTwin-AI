@@ -678,7 +678,20 @@ export function CareerExplorerPage() {
                                 {activeCareer.ai_insights.alternative_career_ids.length > 0 && (
                                   <p>
                                     <span className="font-semibold text-navy-900">Alternatives: </span>
-                                    {activeCareer.ai_insights.alternative_career_ids.join(', ')}
+                                    {activeCareer.ai_insights.alternative_career_ids
+                                      .map((altId) => {
+                                        const match = data.recommendations.find(
+                                          (r) => r.career_id === altId,
+                                        );
+                                        if (match) return match.title;
+                                        return altId
+                                          .split('_')
+                                          .map((part) =>
+                                            part ? part.charAt(0).toUpperCase() + part.slice(1) : '',
+                                          )
+                                          .join(' ');
+                                      })
+                                      .join(', ')}
                                   </p>
                                 )}
                                 <p className="italic text-slate-500">

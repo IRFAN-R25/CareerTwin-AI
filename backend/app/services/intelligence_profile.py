@@ -150,12 +150,59 @@ def build_student_intelligence_profile(
             f"Resume check for {latest_res.career_title}: {latest_resume_cov}% keyword coverage"
         )
 
+    # Previous vs latest assessment comparison per category (newest-first results)
+    attempts_by_cat: dict[str, list[dict[str, Any]]] = {}
+    for res in assessment_results:
+        for item in res.summary.get("topic_breakdown", []):
+            if not isinstance(item, dict):
+                continue
+            slug = str(item.get("category", ""))
+            attempts_by_cat.setdefault(slug, []).append(
+                {
+                    "category_label": str(item.get("category_label", slug)),
+                    "weighted_score": float(item.get("weighted_score", 0.0)),
+                    "raw_accuracy": float(item.get("accuracy", 0.0)),
+                    "created_at": res.created_at,
+                }
+            )
+    assessment_comparison: list[dict[str, Any]] = []
+    for slug, cat_attempts in sorted(attempts_by_cat.items()):
+        latest_att = cat_attempts[0]
+        prev_att = cat_attempts[1] if len(cat_attempts) >= 2 else None
+        assessment_comparison.append(
+            {
+                "category": slug,
+                "category_label": latest_att["category_label"],
+                "attempts_count": len(cat_attempts),
+                "latest_weighted_score": latest_att["weighted_score"],
+                "latest_raw_accuracy": latest_att["raw_accuracy"],
+                "previous_weighted_score": (
+                    prev_att["weighted_score"] if prev_att is not None else None
+                ),
+                "previous_raw_accuracy": (
+                    prev_att["raw_accuracy"] if prev_att is not None else None
+                ),
+                "delta_weighted_score": (
+                    round(latest_att["weighted_score"] - prev_att["weighted_score"], 1)
+                    if prev_att is not None
+                    else None
+                ),
+            }
+        )
+
+    removed_roadmap_tasks: list[str] = []
+    if active_roadmap and isinstance(active_roadmap.payload.get("_removed_task_titles"), list):
+        removed_roadmap_tasks = [
+            str(t) for t in active_roadmap.payload["_removed_task_titles"] if str(t).strip()
+        ]
+
     return {
         "user_id": user_id,
         "verified_assessment_evidence": {
             "assessments_completed": len(assessment_results),
             "overall_mastery_score": skill_profile.get("overall_mastery_score"),
             "verified_skills": verified_skills,
+            "assessment_comparison": assessment_comparison,
             "skill_gap_summary": {
                 "career_id": gap_snapshot.career_id if gap_snapshot else None,
                 "preparation_progress": (
@@ -179,6 +226,7 @@ def build_student_intelligence_profile(
                 "latest_change": (
                     roadmap_history[0].change_summary if roadmap_history else None
                 ),
+                "removed_task_titles": removed_roadmap_tasks,
             },
             "mock_interview_summary": {
                 "sessions_count": len(interview_hist),

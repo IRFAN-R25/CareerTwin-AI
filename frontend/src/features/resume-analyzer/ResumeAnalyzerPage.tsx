@@ -333,12 +333,6 @@ export function ResumeAnalyzerPage() {
                   </div>
                 </div>
 
-                {analysis.ai_tailored_advice && (
-                  <div className="rounded-lg border border-ai-200 bg-ai-50/40 p-3 text-xs text-navy-900">
-                    {analysis.ai_tailored_advice}
-                  </div>
-                )}
-
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
@@ -379,7 +373,17 @@ export function ResumeAnalyzerPage() {
                 {(analysis.matched_jd_keywords.length > 0 ||
                   analysis.missing_jd_keywords.length > 0) && (
                   <div className="rounded-lg border border-slate-200 p-3 text-xs">
-                    <p className="font-semibold text-navy-900">Job Description Keyword Breakdown</p>
+                    <p className="font-semibold text-navy-900">
+                      Job Description Keyword Breakdown (
+                      {String(analysis.matched_jd_keywords.length)} of{' '}
+                      {String(
+                        analysis.matched_jd_keywords.length + analysis.missing_jd_keywords.length,
+                      )}{' '}
+                      recognized technical terms matched)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Lexical match only — keyword presence does not verify technical competency.
+                    </p>
                     <p className="mt-1 text-emerald-700">
                       Matched JD terms:{' '}
                       {analysis.matched_jd_keywords.length > 0
@@ -387,7 +391,7 @@ export function ResumeAnalyzerPage() {
                         : 'None'}
                     </p>
                     <p className="mt-1 text-amber-700">
-                      Missing JD terms:{' '}
+                      Missing JD terms (add only if truthful):{' '}
                       {analysis.missing_jd_keywords.length > 0
                         ? analysis.missing_jd_keywords.join(', ')
                         : 'None'}
@@ -434,7 +438,16 @@ export function ResumeAnalyzerPage() {
                 {(analysis.ai_tailored_advice || analysis.ai_insights) && (
                   <div className="space-y-2 rounded-lg border border-ai-200 bg-ai-50/40 p-3 text-xs text-navy-900">
                     <p className="font-semibold">AI Resume Framing Suggestions</p>
-                    {analysis.ai_tailored_advice && <p>{analysis.ai_tailored_advice}</p>}
+                    {analysis.ai_insights ? (
+                      <>
+                        <p>{analysis.ai_insights.summary}</p>
+                        <p className="font-medium text-royal-700">
+                          Priority edit: {analysis.ai_insights.next_step}
+                        </p>
+                      </>
+                    ) : (
+                      analysis.ai_tailored_advice && <p>{analysis.ai_tailored_advice}</p>
+                    )}
                     {analysis.ai_insights?.achievement_rewrite_tips.map((tip) => (
                       <p key={tip} className="text-slate-700">
                         • {tip}

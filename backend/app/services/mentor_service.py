@@ -197,10 +197,44 @@ class MentorService:
                 f"'{next_task}'."
             )
         elif "roadmap" in q_lower and ("change" in q_lower or "why" in q_lower):
+            removed_titles: list[str] = list(
+                verified["roadmap_progress"].get("removed_task_titles", [])
+            )
+            removed_note = (
+                f" Exact removed task(s): {', '.join(removed_titles[:5])}."
+                if removed_titles
+                else " No exact removed task names are stored in the current history."
+            )
             reply = (
-                f"[{mode_lbl}] Latest roadmap update: {roadmap_change} "
+                f"[{mode_lbl}] Latest roadmap update: {roadmap_change}{removed_note} "
                 "Completed milestones remain preserved while future tasks re-prioritize gaps."
             )
+        elif any(k in q_lower for k in ("previous assessment", "progress", "compare", "improve")):
+            comps = list(verified.get("assessment_comparison", []))
+            paired = [c for c in comps if c.get("previous_weighted_score") is not None]
+            if paired:
+                lines = [
+                    (
+                        f"{c['category_label']}: {c['previous_weighted_score']}% -> "
+                        f"{c['latest_weighted_score']}% (delta {c['delta_weighted_score']:+.1f}%)"
+                    )
+                    for c in paired[:3]
+                ]
+                reply = (
+                    f"[{mode_lbl}] Verified assessment comparison (weighted scores): "
+                    f"{'; '.join(lines)}."
+                )
+            elif comps:
+                reply = (
+                    f"[{mode_lbl}] Only 1 attempt is stored for {comps[0]['category_label']} "
+                    f"({comps[0]['latest_weighted_score']}% weighted); previous assessment "
+                    "history is unavailable for comparison."
+                )
+            else:
+                reply = (
+                    f"[{mode_lbl}] No completed assessment history is available yet to compare "
+                    "previous and latest performance."
+                )
         elif "missing" in q_lower or "gap" in q_lower:
             unassessed = profile.get("unknown_or_unassessed_areas", [])
             note = (
@@ -405,6 +439,10 @@ class MentorService:
             "daily_learning_minutes": self_rep.get("daily_learning_minutes", 60),
             "next_roadmap_task": verified["roadmap_progress"].get("next_task"),
             "latest_roadmap_change": verified["roadmap_progress"].get("latest_change"),
+            "removed_roadmap_tasks": verified["roadmap_progress"].get("removed_task_titles", [])[
+                :6
+            ],
+            "assessment_comparison": verified.get("assessment_comparison", [])[:4],
             "top_gap_skill": verified["skill_gap_summary"].get("top_gap_skill"),
             "latest_interview_score": verified["mock_interview_summary"].get("latest_rubric_score"),
             "latest_resume_coverage": verified["sanitized_resume_summary"].get(

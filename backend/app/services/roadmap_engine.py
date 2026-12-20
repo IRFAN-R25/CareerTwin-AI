@@ -60,6 +60,136 @@ def _stable_task_id(career_id: str, kind: str, key: str) -> str:
     return f"task_{kind}_{digest}"
 
 
+def pack_tasks_into_schedule(
+    tasks: list[dict[str, Any]],
+    daily_learning_minutes: int,
+) -> list[dict[str, Any]]:
+    """Pack tasks into Week/Day buckets strictly respecting daily_learning_minutes.
+
+    - Days 1..5 per week (weekday study cadence).
+    - Never stacks two tasks on the same day if their sum exceeds
+      `daily_learning_minutes`.
+    - Ensures every week `total_minutes` matches the exact sum of its tasks.
+    """
+    budget = max(15, int(daily_learning_minutes))
+    weeks: list[dict[str, Any]] = []
+    current_week_num = 1
+    current_day_num = 1
+    day_minutes_used = 0
+    week_tasks: list[dict[str, Any]] = []
+
+    def _flush_week(w_num: int, tasks_in_week: list[dict[str, Any]]) -> None:
+        if not tasks_in_week:
+            return
+        if w_num == 1:
+            theme = "Foundational Gaps & Baseline Verification"
+        elif any(t.get("task_type") == "Project" for t in tasks_in_week):
+            theme = "Applied Integration & Project Milestone"
+        else:
+            theme = "Core Competency Building & Practice"
+
+        weeks.append(
+            {
+                "week_number": w_num,
+                "week_label": f"Week {w_num}",
+                "focus_theme": theme,
+                "total_minutes": sum(int(t.get("estimated_minutes", 0)) for t in tasks_in_week),
+                "tasks": tasks_in_week,
+            }
+        )
+
+    for task in tasks:
+        est = max(5, int(task.get("estimated_minutes", 0)))
+        if day_minutes_used > 0 and day_minutes_used + est > budget:
+            current_day_num += 1
+            day_minutes_used = 0
+        if current_day_num > 5:
+            _flush_week(current_week_num, week_tasks)
+            current_week_num += 1
+            current_day_num = 1
+            day_minutes_used = 0
+            week_tasks = []
+
+        task["week_number"] = current_week_num
+        task["day_number"] = current_day_num
+        week_tasks.append(task)
+        day_minutes_used += est
+
+    _flush_week(current_week_num, week_tasks)
+    return weeks
+
+
+def reconcile_adaptation_metadata(
+    *,
+    previous_roadmap: dict[str, Any] | None,
+    all_tasks: list[dict[str, Any]],
+    career_id: str,
+    career_title: str,
+    trigger_source: str,
+    daily_learning_minutes: int,
+    weeks_count: int,
+) -> tuple[str, dict[str, Any]]:
+    """Compute exact added, removed, retained, completed, and AI task counts & titles."""
+    ai_count = sum(1 for t in all_tasks if t.get("ai_generated"))
+    completed_count = sum(1 for t in all_tasks if t.get("completed"))
+
+    if previous_roadmap is None:
+        summary = (
+            f"Generated initial {weeks_count}-week roadmap for {career_title} sized to "
+            f"{daily_learning_minutes} min/day ({len(all_tasks)} task(s), "
+            f"{ai_count} AI-suggested)."
+        )
+        return summary, {
+            "added_count": len(all_tasks),
+            "removed_count": 0,
+            "retained_count": 0,
+            "completed_preserved_count": completed_count,
+            "ai_generated_count": ai_count,
+            "removed_task_titles": [],
+        }
+
+    prev_tasks_by_id = {
+        str(t["task_id"]): str(t.get("title", t["task_id"]))
+        for w in previous_roadmap.get("weeks", [])
+        for t in w.get("tasks", [])
+    }
+    new_ids = {str(t["task_id"]) for t in all_tasks}
+    prev_ids = set(prev_tasks_by_id.keys())
+    added_ids = new_ids - prev_ids
+    removed_ids = prev_ids - new_ids
+    retained_ids = prev_ids & new_ids
+    removed_titles = sorted(prev_tasks_by_id[tid] for tid in removed_ids)
+
+    if previous_roadmap.get("career_id") != career_id:
+        summary = (
+            f"Switched roadmap target from {previous_roadmap.get('career_title')} "
+            f"to {career_title} ({len(added_ids)} added, {len(removed_ids)} removed, "
+            f"{len(retained_ids)} retained, {completed_count} completed preserved, "
+            f"{ai_count} AI-suggested)."
+        )
+    elif removed_ids or added_ids:
+        summary = (
+            f"Adapted roadmap after '{trigger_source}': {len(added_ids)} added, "
+            f"{len(removed_ids)} removed, {len(retained_ids)} retained, "
+            f"{completed_count} completed preserved, {ai_count} AI-suggested."
+        )
+    else:
+        summary = (
+            f"Recalculated roadmap ({trigger_source}): 0 added, 0 removed, "
+            f"{len(retained_ids)} retained, {completed_count} completed preserved, "
+            f"{ai_count} AI-suggested."
+        )
+
+    return summary, {
+        "added_count": len(added_ids),
+        "removed_count": len(removed_ids),
+        "retained_count": len(retained_ids),
+        "completed_preserved_count": completed_count,
+        "ai_generated_count": ai_count,
+        "removed_task_titles": removed_titles,
+    }
+
+
 def generate_adaptive_roadmap(
     *,
     career: CareerProfileEntry,
@@ -223,20 +353,21 @@ def generate_adaptive_roadmap(
                 )
                 preserved_completed_extras.append(snap)
 
-    # 3. Always include career capstone beginner project milestone
+    # 3. Always include career capstone beginner project milestone (capped to daily budget)
     project_desc = (
         career.beginner_projects[0]
         if career.beginner_projects
         else f"Build a portfolio project for {career.title}"
     )
     proj_tid = _stable_task_id(career.id, "project", career.id)
+    proj_minutes = min(90, max(15, daily_learning_minutes))
     candidate_tasks.append(
         {
             "task_id": proj_tid,
             "title": f"Capstone milestone: {career.title} starter project",
             "skill": career.title,
             "task_type": "Project",
-            "estimated_minutes": min(90, max(45, daily_learning_minutes)),
+            "estimated_minutes": proj_minutes,
             "priority": "medium",
             "learning_objectives": list(career.learning_objectives[:3]),
             "practical_exercise": project_desc,
@@ -266,51 +397,8 @@ def generate_adaptive_roadmap(
         task["preserved_from_previous"] = bool(is_done and previous_roadmap is not None)
         all_tasks.append(task)
 
-    # 4. Pack tasks into weekly/daily milestones honoring daily_learning_minutes
-    weeks: list[dict[str, Any]] = []
-    current_week_num = 1
-    current_day_num = 1
-    day_minutes_used = 0
-    week_tasks: list[dict[str, Any]] = []
-
-    def _flush_week(w_num: int, tasks_in_week: list[dict[str, Any]]) -> None:
-        if not tasks_in_week:
-            return
-        if w_num == 1:
-            theme = "Foundational Gaps & Baseline Verification"
-        elif any(t["task_type"] == "Project" for t in tasks_in_week):
-            theme = "Applied Integration & Project Milestone"
-        else:
-            theme = "Core Competency Building & Practice"
-
-        weeks.append(
-            {
-                "week_number": w_num,
-                "week_label": f"Week {w_num}",
-                "focus_theme": theme,
-                "total_minutes": sum(int(t["estimated_minutes"]) for t in tasks_in_week),
-                "tasks": tasks_in_week,
-            }
-        )
-
-    for task in all_tasks:
-        est = int(task["estimated_minutes"])
-        if day_minutes_used > 0 and day_minutes_used + est > daily_learning_minutes:
-            current_day_num += 1
-            day_minutes_used = 0
-        if current_day_num > 5:
-            _flush_week(current_week_num, week_tasks)
-            current_week_num += 1
-            current_day_num = 1
-            day_minutes_used = 0
-            week_tasks = []
-
-        task["week_number"] = current_week_num
-        task["day_number"] = current_day_num
-        week_tasks.append(task)
-        day_minutes_used += est
-
-    _flush_week(current_week_num, week_tasks)
+    # 4. Pack tasks into weekly/daily milestones strictly honoring daily_learning_minutes
+    weeks = pack_tasks_into_schedule(all_tasks, daily_learning_minutes)
 
     # 5. Explain why the roadmap was generated or how it adapted
     reasons: list[str] = []
@@ -340,36 +428,15 @@ def generate_adaptive_roadmap(
             f"Prioritized verified skill gap(s) first: {', '.join(verified_gaps[:3])}."
         )
 
-    if previous_roadmap is not None:
-        prev_ids = {
-            t["task_id"]
-            for w in previous_roadmap.get("weeks", [])
-            for t in w.get("tasks", [])
-        }
-        new_ids = {t["task_id"] for t in all_tasks}
-        removed_count = len(prev_ids - new_ids)
-        added_count = len(new_ids - prev_ids)
-        if previous_roadmap.get("career_id") != career.id:
-            adaptation_summary = (
-                f"Switched roadmap target from {previous_roadmap.get('career_title')} "
-                f"to {career.title} while preserving completed progress."
-            )
-        elif removed_count > 0 or added_count > 0:
-            adaptation_summary = (
-                f"Adapted roadmap after '{trigger_source}': updated {added_count} new task(s) "
-                f"and trimmed {removed_count} redundant uncompleted drill(s), preserving "
-                f"{sum(1 for t in all_tasks if t['completed'])} completed task(s)."
-            )
-        else:
-            adaptation_summary = (
-                f"Recalculated roadmap ({trigger_source}); current task plan remains aligned "
-                "with your latest skill gaps."
-            )
-    else:
-        adaptation_summary = (
-            f"Generated initial {len(weeks)}-week roadmap for {career.title} sized to "
-            f"{daily_learning_minutes} min/day."
-        )
+    adaptation_summary, _diff = reconcile_adaptation_metadata(
+        previous_roadmap=previous_roadmap,
+        all_tasks=all_tasks,
+        career_id=career.id,
+        career_title=career.title,
+        trigger_source=trigger_source,
+        daily_learning_minutes=daily_learning_minutes,
+        weeks_count=len(weeks),
+    )
 
     total_tasks = len(all_tasks)
     completed_tasks = sum(1 for t in all_tasks if t["completed"])
